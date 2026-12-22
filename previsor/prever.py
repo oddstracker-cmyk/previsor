@@ -68,7 +68,7 @@ def _mostrar(q, r):
 
 
 def prever(q, cfg, modo="completo", agora=None):
-    """Devolve (argumentos para enviar, comentário em inglês)."""
+    """Devolve (argumentos para enviar, comentário em inglês, etapas que correram)."""
     agora = agora or datetime.now(timezone.utc)
     esc = Escala(q) if q["type"] in ("numeric", "discrete") else None
     inv, lentes, revisor = MODOS[modo]
@@ -94,7 +94,8 @@ def prever(q, cfg, modo="completo", agora=None):
     def tentar(f, *a):
         try:
             return f(*a)
-        except ErroClaude:
+        except ErroClaude as e:
+            print(f"::warning::uma etapa falhou: {str(e)[:200]}", flush=True)
             return None
 
     with ThreadPoolExecutor(4) as ex:
@@ -115,13 +116,15 @@ def prever(q, cfg, modo="completo", agora=None):
         if r:
             feitas.append(("final review", *r))
             pesos.append(PESO_REVISOR)
+    etapas = (f"investigação {len(dossies)}/{len(inv)}, previsões "
+              f"{len(feitas)}/{len(lentes) + revisor}")
     envio, texto = juntar(q, esc, [v for _, _, v in feitas], pesos)
     partes = [f"**Forecast:** {texto}",
               "Weighted combination of independent forecasts, each made through a different lens."]
     partes += [f"**{l.capitalize()}** ({_mostrar(q, r)[:400]})\n\n{r['reasoning'][:1800]}"
                for l, r, _ in feitas]
     partes += [f"**Research {i + 1}**\n\n{d[:3500]}" for i, d in enumerate(dossies)]
-    return envio, "\n\n".join(partes)[:20000]
+    return envio, "\n\n".join(partes)[:20000], etapas
 
 
 __all__ = ["prever", "LimiteAtingido", "ErroClaude"]

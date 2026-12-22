@@ -32,3 +32,10 @@ jobs:
         env:
           METACULUS_TOKEN: ${{ secrets.METACULUS_TOKEN }}
           CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+      - name: Guardar os textos do ensaio
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ensaio
+          path: ensaio/
+          retention-days: 7

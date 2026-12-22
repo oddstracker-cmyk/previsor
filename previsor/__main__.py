@@ -28,7 +28,11 @@ def tratar(m, cfg, post_id, modo, repetir=False):
         margem = timedelta(minutes=cfg["minutos_minimos_ate_fechar"])
         if q.get("status") != "open" or _fecho(q) - datetime.now(timezone.utc) < margem:
             return "saltada"
-        envio, comentario = prever(q, cfg, modo)
+        envio, comentario, etapas = prever(q, cfg, modo)
+        print(f"{post_id}: {etapas}", flush=True)
+        if repetir:  # só na zona de testes: guarda o texto para se poder rever
+            Path("ensaio").mkdir(exist_ok=True)
+            Path(f"ensaio/{post_id}.md").write_text(f"# {q['title']}\n\n{comentario}\n")
         # As regras pedem uma só previsão por pergunta: confirma antes de enviar.
         if not repetir and m.ja_prevista(m.pergunta(post_id)):
             return "saltada"
