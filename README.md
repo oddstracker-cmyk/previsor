@@ -1,0 +1,31 @@
+# Previsor
+
+Bot que compete sozinho nos torneios FutureEval da Metaculus.
+
+## Como prevê
+
+1. **Investigação.** Um Claude com pesquisa web apura o estado atual e outro o registo histórico.
+2. **Quatro previsões independentes**, cada uma com a sua lente: taxas de base, causas e história, leitura jurídica da pergunta, crítica das provas.
+3. **Revisão final.** Um revisor confirma na web os factos decisivos e dá a sua própria previsão, que conta a dobrar.
+4. **Combinação** das previsões, com limites que evitam certezas excessivas, e envio com um comentário privado.
+
+No MiniBench usa um modo mais leve: uma investigação e três previsões.
+
+## Pôr a funcionar
+
+Em *Settings > Secrets and variables > Actions*, criar dois segredos:
+
+- `METACULUS_TOKEN`: a chave do bot, em metaculus.com > Settings > My Forecasting Bots.
+- `CLAUDE_CODE_OAUTH_TOKEN`: obtida no Terminal com `claude setup-token`.
+
+Depois, em *Actions*, correr **Ensaio na zona de testes**. Se ficar verde, mudar `"ativo"` para `true` em `config.json`.
+
+## Regras do torneio a respeitar
+
+- Ninguém pode ver como o bot prevê uma pergunta aberta e depois alterá-lo ou repetir a previsão.
+- Uma só previsão por pergunta, sempre com comentário. O código garante a primeira parte e assinala erro se a segunda falhar.
+- Para afinar o bot, usar só perguntas já fechadas ou a zona de testes.
+
+## Ficheiros
+
+`config.json` (torneios, modelos, ritmo) · `previsor/pedidos.py` (instruções) · `previsor/prever.py` (percurso) · `previsor/distribuicao.py` (curvas numéricas) · `previsor/metaculus.py` e `previsor/claude.py` (ligações) · `testes/`

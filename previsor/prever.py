@@ -1,0 +1,127 @@
+"""Da pergunta à previsão: investigar, prever por várias lentes, rever, juntar."""
+from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime, timezone
+
+import numpy as np
+
+from . import pedidos
+from .claude import ErroClaude, LimiteAtingido, perguntar
+from .distribuicao import (PERCENTIS, Escala, curva_de_massas, curva_de_percentis,
+                           juntar_curvas, normalizar, resumo)
+
+# modo: (investigações, lentes, há revisor)
+MODOS = {
+    "completo": (("present", "past"), pedidos.ORDEM, True),
+    "leve": (("both",), pedidos.ORDEM[:3], False),
+}
+PESO_REVISOR = 2.0
+
+
+def ler(q, esc, r):
+    """Valida uma resposta e põe-na na forma em que se junta às outras."""
+    if q["type"] == "binary":
+        p = float(r["probability"])
+        if not 0 <= p <= 1:
+            raise ValueError("probabilidade fora de 0 a 1")
+        return p
+    if q["type"] == "multiple_choice":
+        v = np.array(r["probabilities"], float)
+        if len(v) != len(q["options"]) or np.any(v < 0) or not 0.5 < v.sum() < 1.5:
+            raise ValueError("probabilidades das opções inválidas")
+        return v / v.sum()
+    if "probabilities" in r:
+        return curva_de_massas(r["probabilities"], r.get("below"), r.get("above"), esc)
+    v = r["percentiles"]
+    if len(v) != len(PERCENTIS):
+        raise ValueError("número errado de percentis")
+    d = dict(zip(PERCENTIS, map(float, v)))
+    # 15% de peso numa versão mais larga: protege de intervalos demasiado estreitos.
+    return 0.85 * curva_de_percentis(d, esc) + 0.15 * curva_de_percentis(d, esc, 2.0)
+
+
+def juntar(q, esc, vals, pesos):
+    """Devolve (argumentos para enviar, resumo legível)."""
+    if q["type"] == "binary":
+        v = np.clip(vals, 0.005, 0.995)
+        l = np.average(np.log(v / (1 - v)), weights=pesos)
+        p = float(np.clip(1 / (1 + np.exp(-l)), 0.015, 0.985))
+        p = round(p, 4)
+        return {"binaria": p}, f"{p:.1%}"
+    if q["type"] == "multiple_choice":
+        v = np.average(np.vstack(vals), axis=0, weights=pesos)
+        k = len(v)
+        piso = min(0.01, 0.1 / k)
+        v = piso + (1 - k * piso) * v / v.sum()
+        ops = {o: round(float(x), 6) for o, x in zip(q["options"], v)}
+        maior = max(ops, key=ops.get)
+        ops[maior] = round(ops[maior] + 1 - sum(ops.values()), 6)
+        return {"opcoes": ops}, "; ".join(f"{o}: {x:.1%}" for o, x in ops.items())
+    c = normalizar(juntar_curvas(vals, pesos), esc)
+    return {"cdf": c}, ", ".join(f"P{p}: {v}" for p, v in resumo(c, esc).items())
+
+
+def _mostrar(q, r):
+    if q["type"] == "binary":
+        return f"probability {r['probability']}"
+    k = "probabilities" if "probabilities" in r else "percentiles"
+    return f"{k} {r[k]}" + (f", below {r['below']}, above {r['above']}" if "below" in r else "")
+
+
+def prever(q, cfg, modo="completo", agora=None):
+    """Devolve (argumentos para enviar, comentário em inglês)."""
+    agora = agora or datetime.now(timezone.utc)
+    esc = Escala(q) if q["type"] in ("numeric", "discrete") else None
+    inv, lentes, revisor = MODOS[modo]
+    ficha = pedidos.ficha(q, agora)
+    instr, esquema = pedidos.saida(q, esc)
+
+    def investigar(k):
+        return perguntar(f"{ficha}\n\n{pedidos.INVESTIGAR[k]}\n{pedidos.INVESTIGAR_FIM}",
+                         sistema=pedidos.SISTEMA, modelo=cfg["modelo_investigacao"],
+                         web=True, esforco="medium")
+
+    def uma(pedido, web=False):
+        erro = None
+        for _ in range(2):
+            try:
+                r = perguntar(pedido, sistema=pedidos.SISTEMA, modelo=cfg["modelo_previsao"],
+                              esquema=esquema, web=web)
+                return r, ler(q, esc, r)
+            except (ErroClaude, ValueError, KeyError, TypeError) as e:
+                erro = e
+        raise ErroClaude(f"sem previsão válida: {erro}")
+
+    def tentar(f, *a):
+        try:
+            return f(*a)
+        except ErroClaude:
+            return None
+
+    with ThreadPoolExecutor(4) as ex:
+        dossies = [d for d in ex.map(lambda k: tentar(investigar, k), inv) if d]
+        if not dossies:
+            raise ErroClaude("a investigação falhou")
+        dossie = "\n\n".join(f"RESEARCH BRIEF {i + 1}\n{d}" for i, d in enumerate(dossies))
+        res = list(ex.map(lambda l: tentar(
+            uma, f"{ficha}\n\n{dossie}\n\n{pedidos.LENTES[l]}\n\n{instr}"), lentes))
+    feitas = [(l, *r) for l, r in zip(lentes, res) if r]
+    if len(feitas) < 2:
+        raise ErroClaude("menos de duas previsões válidas")
+    pesos = [1.0] * len(feitas)
+    if revisor:
+        colegas = "\n\n".join(f"COLLEAGUE ({l}): {_mostrar(q, r)}\n{r['reasoning']}"
+                              for l, r, _ in feitas)
+        r = tentar(uma, f"{ficha}\n\n{dossie}\n\n{colegas}\n\n{pedidos.CRITICO}\n\n{instr}", True)
+        if r:
+            feitas.append(("final review", *r))
+            pesos.append(PESO_REVISOR)
+    envio, texto = juntar(q, esc, [v for _, _, v in feitas], pesos)
+    partes = [f"**Forecast:** {texto}",
+              "Weighted combination of independent forecasts, each made through a different lens."]
+    partes += [f"**{l.capitalize()}** ({_mostrar(q, r)[:400]})\n\n{r['reasoning'][:1800]}"
+               for l, r, _ in feitas]
+    partes += [f"**Research {i + 1}**\n\n{d[:3500]}" for i, d in enumerate(dossies)]
+    return envio, "\n\n".join(partes)[:20000]
+
+
+__all__ = ["prever", "LimiteAtingido", "ErroClaude"]

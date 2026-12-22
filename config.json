@@ -1,0 +1,14 @@
+{
+  "ativo": false,
+  "torneios": [
+    {"id": "spring-futureeval-2027", "modo": "completo"},
+    {"id": "fall-futureeval-2026", "modo": "completo"},
+    {"id": "minibench", "modo": "leve"}
+  ],
+  "torneio_de_teste": "bot-testing-area",
+  "modelo_investigacao": "sonnet",
+  "modelo_previsao": "opus",
+  "perguntas_em_paralelo": 3,
+  "minutos_maximos": 40,
+  "minutos_minimos_ate_fechar": 6
+}
