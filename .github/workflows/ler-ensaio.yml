@@ -1,0 +1,23 @@
+name: Mostrar os textos de um ensaio
+
+on:
+  workflow_dispatch:
+    inputs:
+      execucao:
+        description: Número da execução do ensaio
+        required: true
+
+permissions:
+  actions: read
+
+jobs:
+  ler:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: ensaio
+          run-id: ${{ inputs.execucao }}
+          github-token: ${{ github.token }}
+      - run: for f in *.md; do echo "=== $f"; cat "$f"; done
