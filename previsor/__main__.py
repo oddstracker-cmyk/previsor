@@ -1,5 +1,6 @@
 """python -m previsor teste | torneios"""
 import json
+import os
 import sys
 import time
 from concurrent.futures import ThreadPoolExecutor
@@ -112,6 +113,9 @@ def main(args):
         c = correr(Metaculus(), cfg, [{"id": cfg["torneio_de_teste"], "modo": "completo"}], True)
         return 0 if c.get("feita") and len(c) == 1 else 1
     if args == ["torneios"]:
+        # Em privado os minutos do GitHub são contados: aí corre só uma vez.
+        if os.environ.get("REPO_PUBLICO") != "sim":
+            cfg["ciclo_minutos"] = 0
         if not cfg["ativo"]:
             print("O bot está desligado (config.json, \"ativo\": false).")
             return 0

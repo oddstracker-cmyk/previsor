@@ -17,7 +17,7 @@ def ha():
     if not (os.environ.get("METACULUS_TOKEN") and os.environ.get("CLAUDE_CODE_OAUTH_TOKEN")):
         print("::warning::Faltam as chaves METACULUS_TOKEN ou CLAUDE_CODE_OAUTH_TOKEN.")
         return False
-    if cfg["ciclo_minutos"]:
+    if cfg["ciclo_minutos"] and os.environ.get("REPO_PUBLICO") == "sim":
         return True  # em ciclo contínuo é o próprio bot que vai espreitando
     for t in cfg["torneios"]:
         q = urllib.parse.urlencode({"limit": 50, "tournaments": t["id"], "statuses": "open"})

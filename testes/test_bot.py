@@ -228,3 +228,12 @@ def test_ciclo_apanha_perguntas_novas_e_sobrevive_a_erros(site, monkeypatch):
     cfg = {**CFG, "ciclo_minutos": 60, "pausa_minutos": 10, "torneios": [{"id": "x", "modo": "leve"}]}
     assert app.ciclo(site["m"], cfg, dormir, lambda: agora[0]) == 1
     assert len(voltas) == 5 and len(site["prev"]) == 4
+
+
+@pytest.mark.parametrize("publico,esperado", [("sim", CFG["ciclo_minutos"]), ("nao", 0)])
+def test_ciclo_so_em_repositorio_publico(monkeypatch, publico, esperado):
+    visto = []
+    monkeypatch.setenv("REPO_PUBLICO", publico)
+    monkeypatch.setenv("METACULUS_TOKEN", "segredo")
+    monkeypatch.setattr(app, "ciclo", lambda m, cfg: visto.append(cfg["ciclo_minutos"]) or 0)
+    assert app.main(["torneios"]) == 0 and visto == [esperado]

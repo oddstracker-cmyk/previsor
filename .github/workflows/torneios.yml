@@ -7,6 +7,7 @@ on:
 
 permissions:
   contents: read
+  actions: write # só para manter a marcação ativa
 
 concurrency:
   group: previsor
@@ -15,9 +16,18 @@ concurrency:
 jobs:
   previsor:
     runs-on: ubuntu-latest
-    timeout-minutes: 90
+    timeout-minutes: 355
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Repositório público? Manter a marcação ativa
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          echo "REPO_PUBLICO=$(gh api "repos/$GITHUB_REPOSITORY" --jq 'if .private then "nao" else "sim" end')" >> "$GITHUB_ENV"
+          # O GitHub desliga as marcações de repositórios públicos ao fim de 60 dias sem alterações.
+          gh api -X PUT "repos/$GITHUB_REPOSITORY/actions/workflows/torneios.yml/enable" || echo "::warning::não renovei a marcação"
       - name: Ver se há perguntas por prever
         id: ver
         run: python3 ha_trabalho.py
@@ -40,6 +50,7 @@ jobs:
           npm install -g --silent @anthropic-ai/claude-code@2.1.356
       - name: Prever
         if: steps.ver.outputs.trabalho == 'sim'
+        timeout-minutes: ${{ fromJSON(env.REPO_PUBLICO == 'sim' && '345' || '80') }}
         run: python -m previsor torneios
         env:
           METACULUS_TOKEN: ${{ secrets.METACULUS_TOKEN }}
