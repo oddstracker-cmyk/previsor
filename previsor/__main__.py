@@ -86,6 +86,26 @@ def correr(m, cfg, torneios, repetir=False):
     return conta
 
 
+def ciclo(m, cfg, dormir=time.sleep, relogio=time.monotonic):
+    """Corre uma vez ou, com ciclo_minutos, vai espreitando até ao fim do tempo.
+
+    O GitHub atrasa as execuções marcadas; uma execução longa não falha perguntas.
+    """
+    fim = relogio() + cfg["ciclo_minutos"] * 60
+    falhas = 0
+    while True:
+        try:
+            falhas += correr(m, cfg, cfg["torneios"]).get("falhou", 0)
+        except Exception as e:  # um erro numa volta não pode parar as seguintes
+            if not cfg["ciclo_minutos"]:
+                raise
+            print(f"::error::{type(e).__name__}: {str(e)[:300]}", flush=True)
+            falhas += 1
+        if relogio() + cfg["pausa_minutos"] * 60 >= fim:
+            return 1 if falhas else 0
+        dormir(cfg["pausa_minutos"] * 60)
+
+
 def main(args):
     cfg = json.loads((Path(__file__).parent.parent / "config.json").read_text())
     if args == ["teste"]:
@@ -95,7 +115,7 @@ def main(args):
         if not cfg["ativo"]:
             print("O bot está desligado (config.json, \"ativo\": false).")
             return 0
-        return 1 if correr(Metaculus(), cfg, cfg["torneios"]).get("falhou") else 0
+        return ciclo(Metaculus(), cfg)
     print(__doc__)
     return 2
 

@@ -10,5 +10,7 @@
   "modelo_previsao": "opus",
   "perguntas_em_paralelo": 3,
   "minutos_maximos": 40,
+  "ciclo_minutos": 0,
+  "pausa_minutos": 10,
   "minutos_minimos_ate_fechar": 6
 }

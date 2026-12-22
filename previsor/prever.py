@@ -44,7 +44,7 @@ def juntar(q, esc, vals, pesos):
     if q["type"] == "binary":
         v = np.clip(vals, 0.005, 0.995)
         l = np.average(np.log(v / (1 - v)), weights=pesos)
-        p = float(np.clip(1 / (1 + np.exp(-l)), 0.015, 0.985))
+        p = float(np.clip(1 / (1 + np.exp(-l)), 0.02, 0.98))
         p = round(p, 4)
         return {"binaria": p}, f"{p:.1%}"
     if q["type"] == "multiple_choice":
@@ -100,11 +100,14 @@ def prever(q, cfg, modo="completo", agora=None):
 
     with ThreadPoolExecutor(4) as ex:
         dossies = [d for d in ex.map(lambda k: tentar(investigar, k), inv) if d]
-        if not dossies:
-            raise ErroClaude("a investigação falhou")
+        # Sem investigação, cada previsão pesquisa por si: pior do que ter
+        # dossiê, muito melhor do que perder a pergunta.
+        sem = not dossies
+        if sem:
+            dossies = ["No research brief is available. Search the web yourself first."]
         dossie = "\n\n".join(f"RESEARCH BRIEF {i + 1}\n{d}" for i, d in enumerate(dossies))
         res = list(ex.map(lambda l: tentar(
-            uma, f"{ficha}\n\n{dossie}\n\n{pedidos.LENTES[l]}\n\n{instr}"), lentes))
+            uma, f"{ficha}\n\n{dossie}\n\n{pedidos.LENTES[l]}\n\n{instr}", sem), lentes))
     feitas = [(l, *r) for l, r in zip(lentes, res) if r]
     if len(feitas) < 2:
         raise ErroClaude("menos de duas previsões válidas")
@@ -116,7 +119,7 @@ def prever(q, cfg, modo="completo", agora=None):
         if r:
             feitas.append(("final review", *r))
             pesos.append(PESO_REVISOR)
-    etapas = (f"investigação {len(dossies)}/{len(inv)}, previsões "
+    etapas = (f"investigação {0 if sem else len(dossies)}/{len(inv)}, previsões "
               f"{len(feitas)}/{len(lentes) + revisor}")
     envio, texto = juntar(q, esc, [v for _, _, v in feitas], pesos)
     partes = [f"**Forecast:** {texto}",

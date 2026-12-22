@@ -26,9 +26,13 @@ assert a[a.index("--tools") + 1] in ("", "WebSearch,WebFetch")
 if modo == "limite":
     print(json.dumps({"is_error": True, "result": "You've hit your limit"})); sys.exit(1)
 if "--json-schema" not in a:
+    if modo == "sem_pesquisa":
+        print(json.dumps({"is_error": True, "result": "overloaded"})); sys.exit(1)
     print(json.dumps({"is_error": False, "result": "Brief."})); sys.exit()
 if modo == "lixo":
     print(json.dumps({"is_error": False, "result": "no idea"})); sys.exit()
+if modo == "sem_pesquisa":
+    assert a[a.index("--tools") + 1], "sem dossiê, a previsão tem de poder pesquisar"
 p = json.loads(a[a.index("--json-schema") + 1])["properties"]
 r = {"reasoning": "Because."}
 if "probability" in p: r["probability"] = 0.2
@@ -102,7 +106,7 @@ def test_respostas_invalidas_sao_recusadas():
 
 def test_juntar():
     p = juntar({"type": "binary"}, None, [0.0, 0.0], [1, 1])[0]["binaria"]
-    assert p == 0.015
+    assert p == 0.02
     o = juntar({"type": "multiple_choice", "options": ["a", "b", "c"]}, None,
                [np.array([1, 0, 0.])] * 2, [1, 1])[0]["opcoes"]
     assert abs(sum(o.values()) - 1) < 1e-9 and min(o.values()) >= 0.0099
@@ -195,3 +199,32 @@ def test_quase_a_fechar_e_saltada(site):
     site["q"] = {1: pergunta(1, "binary")}
     site["q"][1]["scheduled_close_time"] = (datetime.now(timezone.utc) + timedelta(minutes=2)).isoformat()
     assert app.correr(site["m"], CFG, [{"id": "x", "modo": "leve"}]) == {"saltada": 1}
+
+
+def test_sem_investigacao_ainda_preve(site, monkeypatch, capsys):
+    monkeypatch.setenv("FALSO_CLAUDE", "sem_pesquisa")
+    assert app.correr(site["m"], CFG, [{"id": "x", "modo": "leve"}]) == {"feita": 4}
+    assert "investigação 0/1" in capsys.readouterr().out
+
+
+def test_ciclo_apanha_perguntas_novas_e_sobrevive_a_erros(site, monkeypatch):
+    todas, site["q"] = site["q"], {}
+    agora, voltas = [0], []
+
+    def dormir(s):
+        agora[0] += s
+        voltas.append(s)
+        if len(voltas) == 2:
+            site["q"] = todas
+
+    original = app.correr
+
+    def as_vezes_falha(*a, **k):
+        if len(voltas) == 1:
+            raise RuntimeError("rede")
+        return original(*a, **k)
+
+    monkeypatch.setattr(app, "correr", as_vezes_falha)
+    cfg = {**CFG, "ciclo_minutos": 60, "pausa_minutos": 10, "torneios": [{"id": "x", "modo": "leve"}]}
+    assert app.ciclo(site["m"], cfg, dormir, lambda: agora[0]) == 1
+    assert len(voltas) == 5 and len(site["prev"]) == 4
