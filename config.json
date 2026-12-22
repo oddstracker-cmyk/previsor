@@ -6,7 +6,7 @@
     {"id": "minibench", "modo": "leve"}
   ],
   "torneio_de_teste": "bot-testing-area",
-  "modelo_investigacao": "sonnet",
+  "modelo_investigacao": {"completo": "opus", "leve": "sonnet"},
   "modelo_previsao": "opus",
   "perguntas_em_paralelo": 3,
   "minutos_maximos": 40,

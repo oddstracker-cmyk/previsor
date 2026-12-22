@@ -35,8 +35,8 @@ def ler(q, esc, r):
     if len(v) != len(PERCENTIS):
         raise ValueError("número errado de percentis")
     d = dict(zip(PERCENTIS, map(float, v)))
-    # 15% de peso numa versão mais larga: protege de intervalos demasiado estreitos.
-    return 0.85 * curva_de_percentis(d, esc) + 0.15 * curva_de_percentis(d, esc, 2.0)
+    # 10% de peso numa versão mais larga: protege as caudas sem estragar o centro.
+    return 0.9 * curva_de_percentis(d, esc) + 0.1 * curva_de_percentis(d, esc, 2.0)
 
 
 def juntar(q, esc, vals, pesos):
@@ -77,7 +77,7 @@ def prever(q, cfg, modo="completo", agora=None):
 
     def investigar(k):
         return perguntar(f"{ficha}\n\n{pedidos.INVESTIGAR[k]}\n{pedidos.INVESTIGAR_FIM}",
-                         sistema=pedidos.SISTEMA, modelo=cfg["modelo_investigacao"],
+                         sistema=pedidos.SISTEMA, modelo=cfg["modelo_investigacao"][modo],
                          web=True, esforco="medium")
 
     def uma(pedido, web=False):
