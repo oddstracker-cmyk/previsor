@@ -1,5 +1,5 @@
 {
-  "ativo": false,
+  "ativo": true,
   "torneios": [
     {"id": "spring-futureeval-2027", "modo": "completo"},
     {"id": "fall-futureeval-2026", "modo": "completo"},
