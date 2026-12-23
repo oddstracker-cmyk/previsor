@@ -3,6 +3,7 @@ import requests
 
 from previsor import noticias, prever, triagem
 from previsor.__main__ import correr
+from previsor.claude import GASTO
 
 from test_bot import CFG, sem_rede, site  # noqa: F401
 
@@ -76,7 +77,7 @@ def test_as_noticias_vao_so_para_a_investigacao_e_o_revisor_pensa_mais(site, red
         return original(pedido, **k)
     monkeypatch.setattr(prever, "perguntar", espia)
     monkeypatch.setattr(triagem, "triar", lambda *a: {"applies": False, "searches": ["Fed rate cut"]})
-    assert correr(site["m"], CFG, [{"id": "x", "modo": "completo"}]) == {"feita": 4}
+    assert correr(site["m"], CFG, [{"id": "x", "modo": "completo", "revisao": "max"}]) == {"feita": 4}
     assert {v[1:] for v in vistos if v[0]} == {(True, False, "medium")}
     assert {v[3] for v in vistos if v[2]} == {"max"} and sum(v[2] for v in vistos) == 4
     assert {v[3] for v in vistos if not v[0] and not v[2]} == {"high"}
@@ -92,5 +93,19 @@ def test_com_o_fecho_perto_nao_se_arrisca(site, monkeypatch, minutos, nivel):  #
     niveis, original = [], prever.perguntar
     monkeypatch.setattr(prever, "perguntar", lambda p, **k: (niveis.append(k["esforco"]) if "last reviewer" in p else None,
                                                               original(p, **k))[1])
-    assert correr(site["m"], CFG, [{"id": "x", "modo": "completo"}]) == {"feita": 4}
+    assert correr(site["m"], CFG, [{"id": "x", "modo": "completo", "revisao": "max"}]) == {"feita": 4}
     assert set(niveis) == {nivel}
+
+
+@pytest.mark.parametrize("gasto,torneio,repetir,nivel,previsoes", [
+    (0, {"revisao": "max"}, False, {"max"}, "5/5"), (0, {}, False, {"high"}, "5/5"),
+    (0, {"revisao": "max"}, True, {"high"}, "5/5"), (99, {"revisao": "max"}, False, {"high"}, "5/5"),
+    (99, {"modo_poupado": "leve"}, False, set(), "3/3")])
+def test_o_esforco_maximo_e_so_para_concursos_e_ha_teto(site, monkeypatch, capsys, tmp_path, gasto, torneio, repetir, nivel, previsoes):  # noqa: F811
+    monkeypatch.chdir(tmp_path)
+    niveis, original = [], prever.perguntar
+    monkeypatch.setitem(GASTO, "usd", gasto)
+    monkeypatch.setattr(prever, "perguntar", lambda p, **k: (niveis.append(k["esforco"]) if "last reviewer" in p else None,
+                                                              original(p, **k))[1])
+    assert correr(site["m"], CFG, [{"id": "x", "modo": "completo", **torneio}], repetir) == {"feita": 4}
+    assert set(niveis) == nivel and f"previsões {previsoes}" in capsys.readouterr().out

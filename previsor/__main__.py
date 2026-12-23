@@ -63,7 +63,9 @@ def tratar(m, cfg, post_id, t, repetir=False, qid=None):
         margem = timedelta(minutes=cfg["minutos_minimos_ate_fechar"])
         if q.get("status") != "open" or _fecho(q) - datetime.now(timezone.utc) < margem:
             return "saltada"
-        envio, comentario, etapas = prever(q, cfg, t["modo"])
+        gasto = GASTO["usd"] >= cfg["teto_usd_por_execucao"]
+        envio, comentario, etapas = prever(q, cfg, t.get("modo_poupado", t["modo"]) if gasto else t["modo"],
+                                           revisao=None if gasto or repetir else t.get("revisao"))
         print(f"{nome}: {etapas}", flush=True)
         if repetir:  # só na zona de testes: guarda o texto para se poder rever
             Path("ensaio").mkdir(exist_ok=True)

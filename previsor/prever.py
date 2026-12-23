@@ -76,7 +76,7 @@ def _urgente(q, agora, horas_limite=1.0):
     return any(timedelta(0) < h - agora < timedelta(hours=horas_limite) for h in horas)
 
 
-def prever(q, cfg, modo="completo", agora=None):
+def prever(q, cfg, modo="completo", agora=None, revisao=None):
     """Devolve (argumentos para enviar, comentário em inglês, etapas que correram)."""
     agora = agora or datetime.now(timezone.utc)
     esc = Escala(q) if q["type"] in ("numeric", "discrete") else None
@@ -154,8 +154,8 @@ def prever(q, cfg, modo="completo", agora=None):
         colegas = "\n\n".join(f"COLLEAGUE ({l}): {_mostrar(q, r)}\n{r['reasoning']}"
                               for l, r, _ in feitas)
         r = tentar(uma, f"{ficha}\n\n{dossie}\n\n{colegas}\n\n{pedidos.CRITICO}\n\n{instr}", True,
-                   # o esforço máximo pode levar meia hora: com o fecho perto, fica-se pelo normal
-                   esforco["previsao"] if _urgente(q, datetime.now(timezone.utc), 1.0) else esforco["revisao"])
+                   # o esforço máximo é caro e demora: só onde o torneio o justifica, sem motor e com tempo
+                   esforco["previsao"] if not revisao or motor or _urgente(q, datetime.now(timezone.utc)) else revisao)
         if r:
             feitas.append(("final review", *r))
             pesos.append(PESO_REVISOR)
@@ -169,6 +169,8 @@ def prever(q, cfg, modo="completo", agora=None):
         etapas += ", com motor de mercado"
     if contas:
         etapas += ", com contas da SEC"
+    if revisor and revisao and not motor:
+        etapas += f", revisão {revisao}"
     envio, texto = juntar(q, esc, vals, pesos)
     partes = [f"**Forecast:** {texto}",
               "Weighted combination of independent forecasts, each made through a different lens."]
