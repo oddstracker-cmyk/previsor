@@ -2,7 +2,7 @@
   "ativo": true,
   "torneios": [
     {"id": "spring-futureeval-2027", "modo": "completo", "revisao": "max"},
-    {"id": "fall-futureeval-2026", "modo": "completo", "revisao": "max"},
+    {"id": "fall-futureeval-2026", "modo": "leve"},
     {"id": "minibench", "modo": "completo", "modo_poupado": "leve"},
     {"id": "market-pulse-27q1", "modo": "mercado", "grupos": true, "rever_horas_antes": 4},
     {"id": "33016", "modo": "completo", "grupos": true, "renovar_dias": 21, "maximo_por_volta": 2},
@@ -14,7 +14,7 @@
   "modelo_previsao": "opus",
   "modelo_triagem": "sonnet",
   "esforco": {"investigacao": "medium", "previsao": "high"},
-  "teto_usd_por_execucao": 40,
+  "teto_usd_por_execucao": 15,
   "perguntas_em_paralelo": 3,
   "minutos_maximos": 40,
   "ciclo_minutos": 290,
