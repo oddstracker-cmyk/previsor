@@ -37,6 +37,7 @@ def rede(monkeypatch):
     monkeypatch.setattr(noticias.requests, "get", get)
     monkeypatch.setattr(noticias, "gdelt", GDELT)
     monkeypatch.setattr(noticias, "PAUSA_GDELT", 0)
+    monkeypatch.setattr(noticias, "ESPERAS", (0, 0, 0))
     return s
 
 

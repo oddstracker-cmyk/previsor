@@ -11,6 +11,7 @@ from datetime import datetime
 import requests
 
 PAUSA_GDELT = 6  # o GDELT pede no máximo um pedido de cinco em cinco segundos
+ESPERAS = (10, 20, 40, 60)  # os endereços do GitHub são partilhados e o GDELT recusa-os muitas vezes
 _tranca = threading.Lock()
 _ultimo = {"gdelt": 0.0}
 
@@ -31,7 +32,7 @@ def asknews(titulo, pesquisas):
 
 
 def _gdelt(pesquisa):
-    for tentativa in range(3):
+    for espera in ESPERAS:
         with _tranca:
             time.sleep(max(0, _ultimo["gdelt"] + PAUSA_GDELT - time.monotonic()))
             r = requests.get("https://api.gdeltproject.org/api/v2/doc/doc", timeout=40, headers={"User-Agent": "previsor"},
@@ -42,8 +43,8 @@ def _gdelt(pesquisa):
             return r.json().get("articles") or []
         if r.status_code != 429 and r.ok:  # pesquisa recusada: a explicação vem em texto simples
             return []
-        time.sleep(PAUSA_GDELT * (tentativa + 1))
-    raise ValueError("GDELT sem resposta")
+        time.sleep(espera)
+    raise ValueError(f"GDELT: {r.status_code}")
 
 
 def gdelt(titulo, pesquisas):
@@ -71,7 +72,7 @@ def procurar(titulo, pesquisas, maximo=16):
             if bons:
                 return nome, bons[:maximo]
         except (requests.RequestException, ValueError, KeyError, TypeError, AttributeError) as e:
-            print(f"::warning::{nome} não respondeu: {type(e).__name__}", flush=True)
+            print(f"::warning::{nome} não respondeu: {type(e).__name__} {e if nome == 'GDELT' and isinstance(e, ValueError) else ''}", flush=True)
     return "", []
 
 
