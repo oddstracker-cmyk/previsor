@@ -3,8 +3,9 @@ from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 
 import numpy as np
+import requests
 
-from . import pedidos
+from . import mercado, pedidos
 from .claude import ErroClaude, LimiteAtingido, perguntar
 from .distribuicao import (PERCENTIS, Escala, curva_de_massas, curva_de_percentis,
                            juntar_curvas, normalizar, resumo)
@@ -92,6 +93,16 @@ def prever(q, cfg, modo="completo", agora=None):
                 erro = e
         raise ErroClaude(f"sem previsão válida: {erro}")
 
+    motor = None
+    if modo == "mercado":
+        try:
+            motor = mercado.prever_mercado(q, esc, agora)
+        except (requests.RequestException, ValueError, KeyError, TypeError, IndexError) as e:
+            print(f"::warning::o motor de mercado falhou: {type(e).__name__}: {str(e)[:200]}", flush=True)
+        if motor:
+            ficha += ("\n\nREFERENCE (calibrated on past data; depart from it only for a dated event "
+                      f"or fact it cannot know):\n{motor[1]}")
+
     def tentar(f, *a):
         try:
             return f(*a)
@@ -110,7 +121,7 @@ def prever(q, cfg, modo="completo", agora=None):
         res = list(ex.map(lambda l: tentar(
             uma, f"{ficha}\n\n{dossie}\n\n{pedidos.LENTES[l]}\n\n{instr}", sem), lentes))
     feitas = [(l, *r) for l, r in zip(lentes, res) if r]
-    if len(feitas) < 2:
+    if len(feitas) < 2 and not motor:
         raise ErroClaude("menos de duas previsões válidas")
     pesos = [1.0] * len(feitas)
     if revisor:
@@ -122,9 +133,16 @@ def prever(q, cfg, modo="completo", agora=None):
             pesos.append(PESO_REVISOR)
     etapas = (f"investigação {0 if sem else len(dossies)}/{len(inv)}, previsões "
               f"{len(feitas)}/{len(lentes) + revisor}")
-    envio, texto = juntar(q, esc, [v for _, _, v in feitas], pesos)
+    vals = [v for _, _, v in feitas]
+    if motor:  # o motor vale tanto como todos os modelos de linguagem juntos
+        vals.append(motor[0])
+        pesos.append(float(sum(pesos)) or 1.0)
+        etapas += ", com motor de mercado"
+    envio, texto = juntar(q, esc, vals, pesos)
     partes = [f"**Forecast:** {texto}",
               "Weighted combination of independent forecasts, each made through a different lens."]
+    if motor:
+        partes.append(f"**Reference model**\n\n{motor[1]}")
     partes += [f"**{l.capitalize()}** ({_mostrar(q, r)[:400]})\n\n{r['reasoning'][:1800]}"
                for l, r, _ in feitas]
     partes += [f"**Research {i + 1}**\n\n{d[:3500]}" for i, d in enumerate(dossies)]
