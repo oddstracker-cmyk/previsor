@@ -9,9 +9,7 @@ Bot que compete sozinho nos torneios FutureEval da Metaculus.
 3. **Revisão final.** Um revisor confirma na web os factos decisivos e dá a sua própria previsão, que conta a dobrar.
 4. **Combinação** das previsões, com limites que evitam certezas excessivas, e envio com um comentário privado.
 
-No MiniBench usa um modo mais leve: uma investigação e três previsões.
-
-Concorre também ao Market Pulse (perguntas de mercado em grupo; só conta a previsão em vigor no fecho, por isso revê-a nas últimas dez horas) e ao Animal Futures (torneio 33016; perguntas longas, renovadas a cada 45 dias). Nos dois, as regras admitem bots a prémio e uma só inscrição por pessoa, como bot ou como humano.
+Concorre também ao Market Pulse (perguntas de mercado em grupo; só conta a previsão em vigor no fecho, por isso revê-a nas quatro horas anteriores à pontuação e ao fecho) e ao Animal Futures (torneio 33016; perguntas longas, renovadas a cada 21 dias). Nos dois, as regras admitem bots a prémio e uma só inscrição por pessoa, como bot ou como humano.
 
 ## Pôr a funcionar
 

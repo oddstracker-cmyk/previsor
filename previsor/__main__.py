@@ -20,10 +20,18 @@ def _fecho(q):
             else datetime.max.replace(tzinfo=timezone.utc))
 
 
+def _hora_da_pontuacao(q):
+    """Nalgumas perguntas a pontuação é tirada antes do fecho; None se não for."""
+    s = q.get("spot_scoring_time")
+    s = datetime.fromisoformat(s.replace("Z", "+00:00")) if s else None
+    return s if s and s < _fecho(q) - timedelta(minutes=30) else None
+
+
 def por_prever(m, q, t, agora=None):
     """Uma só previsão por pergunta, salvo se o torneio pedir revisão:
-    perto do fecho (só conta a previsão em vigor nessa altura) ou de tantos em
-    tantos dias (perguntas longas, em que conta a média ao longo do tempo)."""
+    perto da hora da pontuação e do fecho (só conta a previsão em vigor nessa
+    altura) ou de tantos em tantos dias (perguntas longas, em que conta a média
+    ao longo do tempo)."""
     if not m.ja_prevista(q):
         return True
     feita = m.quando_prevista(q)
@@ -31,9 +39,9 @@ def por_prever(m, q, t, agora=None):
         return False
     agora = agora or datetime.now(timezone.utc)
     if t.get("rever_horas_antes"):
-        final = _fecho(q) - timedelta(hours=t["rever_horas_antes"])
-        if feita < final <= agora:
-            return True
+        for hora in filter(None, (_hora_da_pontuacao(q), _fecho(q))):
+            if feita < hora - timedelta(hours=t["rever_horas_antes"]) <= agora < hora:
+                return True
     return bool(t.get("renovar_dias")) and agora - feita >= timedelta(days=t["renovar_dias"])
 
 
@@ -83,7 +91,9 @@ def correr(m, cfg, torneios, repetir=False):
         for pid, q in abertas:
             if q["id"] not in vistos and (repetir or por_prever(m, q, t)):
                 vistos.add(q["id"])
-                fila.append((_fecho(q), pid, q["id"], t))
+                agora, hora = datetime.now(timezone.utc), _hora_da_pontuacao(q)
+                prazo = hora if hora and hora > agora else _fecho(q)
+                fila.append((prazo, pid, q["id"], t))
         print(f"{t['id']}: {len(abertas)} abertas")
     fila.sort(key=lambda x: x[:3])
     fim = time.monotonic() + cfg["minutos_maximos"] * 60

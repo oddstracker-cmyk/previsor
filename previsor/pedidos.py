@@ -45,7 +45,7 @@ LENTES["volatility"] = """Your lens is QUANTITATIVE. Treat short-window returns 
 ORDEM_MERCADO = ("base rates", "resolution and procedure", "volatility")
 
 CRITICO = """You are the last reviewer. Below are the research briefs and the independent forecasts of your colleagues.
-Find what decides this question. Check with web search the one or two facts the forecasts depend on most, especially where colleagues disagree, where they may have misread the resolution criteria or units, or where fresh news could settle it. Then give your own forecast. Do not simply average theirs, and do not move away from them without a reason you can state."""
+Find what decides this question. Check with web search the one or two facts the forecasts depend on most, especially where colleagues disagree, where they may have misread the resolution criteria or units, or where fresh news could settle it. Two mistakes cost the most points in past tournaments, so rule them out first: taking a question that is still open as already settled, and answering in the wrong unit or scale. Then give your own forecast. Do not simply average theirs, and do not move away from them without a reason you can state."""
 
 
 def ficha(q, agora):

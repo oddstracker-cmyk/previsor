@@ -281,5 +281,12 @@ def test_quando_se_reve_uma_previsao():
     assert app.por_prever(m, q(48, 5), fecho, agora)
     assert not app.por_prever(m, q(48, 20), fecho, agora)
     assert not app.por_prever(m, q(1, 5), fecho, agora)
+    # Pontuação tirada três dias antes do fecho: revê-se antes dela e outra vez antes do fecho.
+    cedo = {**q(48, 75), "spot_scoring_time": (agora + timedelta(hours=3)).isoformat()}
+    assert app.por_prever(m, cedo, fecho, agora)
+    passou = {**q(48, 75), "spot_scoring_time": (agora - timedelta(hours=1)).isoformat()}
+    assert not app.por_prever(m, passou, fecho, agora)
+    assert app.por_prever(m, {**passou, **{"scheduled_close_time": (agora + timedelta(hours=5)).isoformat()}},
+                          fecho, agora)
     assert app.por_prever(m, q(46 * 24, 3000), dias, agora)
     assert not app.por_prever(m, q(44 * 24, 3000), dias, agora)
