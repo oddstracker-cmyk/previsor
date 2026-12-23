@@ -8,6 +8,7 @@
     {"id": "33016", "modo": "completo", "grupos": true, "renovar_dias": 21, "maximo_por_volta": 2}
   ],
   "torneio_de_teste": "bot-testing-area",
+  "perguntas_de_teste": 2,
   "modelo_investigacao": {"completo": "opus", "leve": "sonnet", "mercado": "opus"},
   "modelo_previsao": "opus",
   "modelo_triagem": "sonnet",

@@ -144,7 +144,8 @@ def ciclo(m, cfg, dormir=time.sleep, relogio=time.monotonic):
 def main(args):
     cfg = json.loads((Path(__file__).parent.parent / "config.json").read_text())
     if args == ["teste"]:
-        c = correr(Metaculus(), cfg, [{"id": cfg["torneio_de_teste"], "modo": "completo"}], True)
+        c = correr(Metaculus(), cfg, [{"id": cfg["torneio_de_teste"], "modo": "completo",
+                                      "maximo_por_volta": cfg["perguntas_de_teste"]}], True)
         return 0 if c.get("feita") and len(c) == 1 else 1
     if args == ["torneios"]:
         # Em privado os minutos do GitHub são contados: aí corre só uma vez.
