@@ -214,3 +214,25 @@ def test_mercados_de_previsao(monkeypatch):
     assert [round(x["preco"], 2) for x in sorted(c, key=lambda x: x["preco"])] == [0.11, 0.12]
     assert "12.0%" in B.texto(c) and "2020" not in B.texto(c) and B.texto([]) == ""
     B._kalshi["quando"] = None
+
+
+def test_kalshi_abranda_quando_ha_pedidos_a_mais(monkeypatch):
+    B._kalshi["quando"] = None
+    chamadas = []
+
+    def get(url, **k):
+        chamadas.append(k.get("cursor"))
+        if len(chamadas) == 2:
+            r = B.requests.Response()
+            r.status_code = 429
+            raise B.requests.HTTPError(response=r)
+        i = len(chamadas)
+        return {"cursor": "p2" if i == 1 else "", "events": [{"title": f"Fed rate event {i}", "markets": [
+            {"status": "active", "yes_sub_title": f"cut {n}", "yes_bid_dollars": "0.10", "yes_ask_dollars": "0.12"}
+            for n in range(9)]}]}
+    monkeypatch.setattr(B, "_get", get)
+    monkeypatch.setattr(B, "PAUSA", 0)
+    monkeypatch.setattr(B, "FONTES", {"Kalshi": B.kalshi})
+    assert len(B.kalshi("Fed rate cut")) == 18 and chamadas == [None, "p2", "p2"]
+    assert len(B.procurar("Fed rate cut event", ["Fed rate cut"])) == 10  # cinco por evento
+    B._kalshi["quando"] = None

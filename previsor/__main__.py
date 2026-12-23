@@ -168,7 +168,10 @@ def main(args):
             print(f"\n{t}\n{bolsas.texto(achados)[-2500:]}")
             maus += len({x["fonte"] for x in achados}) < 2
         for n, f in bolsas.FONTES.items():
-            print(n, len(f("Fed rate cut")))
+            achou = len(f("Fed rate cut"))
+            maus += not achou
+            print(n, achou)
+        print("Kalshi, mercados lidos:", len(bolsas._kalshi["linhas"]))
         return 1 if maus else 0
     if args == ["cotacoes"]:  # confirma que as fontes do Market Pulse respondem
         maus = 0

@@ -10,6 +10,7 @@ import requests
 VAZIAS = set("the a an of in on at by to for and or will be is are was with from before after than more less "
              "any this that what which who how many much does do did end year month day between during".split())
 _kalshi = {"quando": None, "linhas": []}
+PAUSA = 0.5
 _tranca = threading.Lock()
 
 
@@ -45,14 +46,14 @@ def polymarket(pesquisa):
             ops, precos = _lista(m.get("outcomes")), _lista(m.get("outcomePrices"))
             if len(ops) != 2 or len(precos) != 2 or _num(precos[0]) is None:
                 continue
-            saida.append({"fonte": "Polymarket (real money)", "titulo": m.get("question") or ev.get("title") or "",
+            saida.append({"fonte": "Polymarket (real money)", "evento": ev.get("title") or "", "titulo": m.get("question") or ev.get("title") or "",
                           "opcao": ops[0], "preco": float(precos[0]), "volume": _num(m.get("volume")) or 0,
                           "fecha": (m.get("endDate") or "")[:10], "regras": (m.get("description") or "")[:300]})
     return saida
 
 
 def manifold(pesquisa):
-    return [{"fonte": "Manifold (play money)", "titulo": m["question"], "opcao": "Yes", "preco": m["probability"],
+    return [{"fonte": "Manifold (play money)", "evento": m["question"], "titulo": m["question"], "opcao": "Yes", "preco": m["probability"],
              "volume": m.get("volume") or 0, "regras": "",
              "fecha": datetime.fromtimestamp(min(m.get("closeTime", 0) / 1000, 4e9), timezone.utc).strftime("%Y-%m-%d")}
             for m in _get("https://api.manifold.markets/v0/search-markets", term=pesquisa, filter="open",
@@ -63,26 +64,34 @@ def manifold(pesquisa):
 def _carregar_kalshi():
     """A Kalshi não tem pesquisa pública: lê-se a lista de eventos abertos e procura-se nela."""
     with _tranca:
-        if _kalshi["quando"] and time.monotonic() - _kalshi["quando"] < 3600:
+        if _kalshi["quando"] and time.monotonic() - _kalshi["quando"] < 7200:
             return _kalshi["linhas"]
-        linhas, cursor, fim = [], "", time.monotonic() + 90
-        for _ in range(80):
-            d = _get("https://api.elections.kalshi.com/trade-api/v2/events", limit=200, status="open",
-                     with_nested_markets="true", **({"cursor": cursor} if cursor else {}))
+        linhas, cursor, fim, pausa = [], "", time.monotonic() + 150, PAUSA
+        while time.monotonic() < fim:
+            try:
+                d = _get("https://api.elections.kalshi.com/trade-api/v2/events", limit=200, status="open",
+                         with_nested_markets="true", **({"cursor": cursor} if cursor else {}))
+            except requests.HTTPError as e:
+                if e.response is None or e.response.status_code != 429:
+                    raise
+                pausa = min(pausa * 2, 20)  # demasiados pedidos: abranda e continua de onde ia
+                time.sleep(pausa)
+                continue
             for ev in d.get("events") or []:
                 titulo = f"{ev.get('title') or ''} {ev.get('sub_title') or ''}".strip()
                 for m in ev.get("markets") or []:
                     b, a = _num(m.get("yes_bid_dollars")), _num(m.get("yes_ask_dollars"))
                     if m.get("status") not in ("active", "open") or b is None or a is None or not 0 < a - b <= 0.15:
                         continue
-                    linhas.append({"fonte": "Kalshi (real money)", "titulo": titulo,
+                    linhas.append({"fonte": "Kalshi (real money)", "evento": titulo, "titulo": titulo,
                                    "opcao": m.get("yes_sub_title") or "Yes", "preco": (a + b) / 2,
                                    "volume": _num(m.get("volume_fp")) or 0,
                                    "fecha": (m.get("close_time") or "")[:10],
                                    "regras": (m.get("rules_primary") or "")[:300]})
             cursor = d.get("cursor")
-            if not cursor or time.monotonic() > fim:
+            if not cursor:
                 break
+            time.sleep(pausa)
         _kalshi.update(quando=time.monotonic(), linhas=linhas)
         return linhas
 
@@ -110,7 +119,13 @@ def procurar(titulo, pesquisas, maximo=14):
         w = _palavras(f"{x['titulo']} {x['opcao']}")
         return len(w & alvo) / (len(w) + 3) + (0.05 if "real" in x["fonte"] else 0) + min(x["volume"], 1e6) / 2e7
     bons = [x for x in vistos.values() if len(_palavras(x["titulo"]) & alvo) >= 2]
-    return sorted(bons, key=nota, reverse=True)[:maximo]
+    escolhidos, por_evento = [], {}
+    for x in sorted(bons, key=nota, reverse=True):
+        k = x["fonte"], x["evento"]
+        por_evento[k] = por_evento.get(k, 0) + 1
+        if por_evento[k] <= 5:  # um evento com muitas opções não pode encher a lista
+            escolhidos.append(x if por_evento[k] == 1 else {**x, "regras": ""})
+    return escolhidos[:maximo]
 
 
 def texto(candidatos):
