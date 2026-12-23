@@ -160,7 +160,8 @@ def site(tmp_path, monkeypatch):
                 if parse_qs(u.query)["tournaments"] == ["grupo"]:
                     assert "forecast_type" not in parse_qs(u.query)
                     return self.resp({"next": None, "results": [grupo()]})
-                return self.resp({"next": None, "results": [{"id": i, "question": q} for i, q in s["q"].items()]})
+                return self.resp({"next": None, "results": [{"id": i, "question": {k: v for k, v in q.items()
+                                  if k != "my_forecasts" or s.get("lista_diz", True)}} for i, q in s["q"].items()]})
             if u.path == "/posts/900/":
                 return self.resp(grupo())
             return self.resp({"question": s["q"][int(u.path.split("/")[2])]})
@@ -323,7 +324,9 @@ def test_mensagens_de_limite(texto, classe):
     assert claude._limite(texto) is classe
 
 
-def test_perguntas_longas_entram_a_conta_gotas(site):
+@pytest.mark.parametrize("lista_diz", [True, False])
+def test_perguntas_longas_entram_a_conta_gotas(site, lista_diz):
+    site["lista_diz"] = lista_diz
     t = [{"id": "x", "modo": "leve", "maximo_por_volta": 3}]
     assert app.correr(site["m"], CFG, t) == {"feita": 3}
     assert app.correr(site["m"], CFG, t) == {"feita": 1}

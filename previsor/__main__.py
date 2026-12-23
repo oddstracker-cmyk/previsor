@@ -46,6 +46,13 @@ def por_prever(m, q, t, agora=None):
     return bool(t.get("renovar_dias")) and agora - feita >= timedelta(days=t["renovar_dias"])
 
 
+def _falta(m, post_id, qid, t):
+    try:
+        return por_prever(m, m.pergunta(post_id, qid), t)
+    except (ErroMetaculus, requests.RequestException, KeyError, StopIteration):
+        return False  # fica para a volta seguinte
+
+
 def tratar(m, cfg, post_id, t, repetir=False, qid=None):
     """Devolve 'feita', 'saltada', 'limite' ou 'falhou'. Nunca escreve a previsão no registo."""
     nome = f"{post_id}/{qid}" if t.get("grupos") else str(post_id)
@@ -89,14 +96,21 @@ def correr(m, cfg, torneios, repetir=False):
             # Um torneio que ainda não existe não pode parar os outros.
             print(f"::warning::{t['id']}: {str(e)[:200]}")
             continue
-        novas = [(p, q) for p, q in abertas if q["id"] not in vistos and (repetir or por_prever(m, q, t))]
-        # As perguntas longas entram a conta-gotas, para não gastarem o limite das que fecham já.
-        for pid, q in novas[:t.get("maximo_por_volta")]:
-            if q["id"] not in vistos:
-                vistos.add(q["id"])
-                agora, hora = datetime.now(timezone.utc), _hora_da_pontuacao(q)
-                prazo = hora if hora and hora > agora else _fecho(q)
-                fila.append((prazo, pid, q["id"], t))
+        maximo, postas = t.get("maximo_por_volta"), 0
+        for pid, q in abertas:
+            # As perguntas longas entram a conta-gotas, para não gastarem o limite das que fecham já.
+            if maximo and postas >= maximo:
+                break
+            if q["id"] in vistos or not (repetir or por_prever(m, q, t)):
+                continue
+            # A lista nem sempre diz o que já previmos: antes de contar, confirma na própria pergunta.
+            if maximo and not repetir and not _falta(m, pid, q["id"], t):
+                continue
+            vistos.add(q["id"])
+            postas += 1
+            agora, hora = datetime.now(timezone.utc), _hora_da_pontuacao(q)
+            prazo = hora if hora and hora > agora else _fecho(q)
+            fila.append((prazo, pid, q["id"], t))
         print(f"{t['id']}: {len(abertas)} abertas")
     fila.sort(key=lambda x: x[:3])
     fim = time.monotonic() + cfg["minutos_maximos"] * 60
