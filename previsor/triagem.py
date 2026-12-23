@@ -1,4 +1,4 @@
-"""Leitura rápida da pergunta: é sobre um preço ou taxa diária? Que pesquisar nos mercados?"""
+"""Leitura rápida da pergunta: preço ou taxa diária? contas de uma empresa? que pesquisar nos mercados?"""
 from . import pedidos
 from .claude import perguntar
 
@@ -13,6 +13,8 @@ ESQUEMA = {
         "intraday": {"type": "boolean"},
         "side": {"type": "string", "enum": ["above", "below", "none"]},
         "threshold": {"type": "number"},
+        "company": {"type": "string"},
+        "metric": {"type": "string", "enum": ["revenue", "net income", "operating income", "diluted EPS", "none"]},
         "searches": {"type": "array", "items": {"type": "string"}, "minItems": 1, "maxItems": 3},
     },
 }
@@ -28,7 +30,8 @@ PEDIDO = """Do not forecast. Fill in the form about this question.
 - intraday: true if intraday highs or lows count, false if only closing values count.
 - For a yes/no question: side "above" if YES means the quantity ends at or over the threshold, "below" if at or under it; threshold is that number. A yes/no question about ever reaching a level is "maximum" with side "above", or "minimum" with side "below". Otherwise side "none" and threshold 0.
 3. If it does not apply: form "none", series [], start and end "", side "none", threshold 0, intraday false.
-4. searches: one to three short search queries (two to five words each, no dates) to find the same event on prediction market sites."""
+4. searches: one to three short search queries (two to five words each, no dates) to find the same event on prediction market sites.
+5. company and metric: only if the question is about the quarterly or annual results a company will report, and the company files with the US SEC, give its US ticker and the company-wide figure that helps most (a question about growth or margin still names the underlying figure). For the sales of one product or segment, choose revenue. Otherwise company "" and metric "none"."""
 
 
 def triar(q, cfg, agora):

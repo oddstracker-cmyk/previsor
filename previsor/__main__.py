@@ -1,4 +1,4 @@
-"""python -m previsor teste | torneios | cotacoes | triagem"""
+"""python -m previsor teste | torneios | cotacoes | empresas | triagem"""
 import json
 import os
 import sys
@@ -9,7 +9,7 @@ from pathlib import Path
 
 import requests
 
-from . import bolsas, mercado, triagem
+from . import bolsas, empresas, mercado, triagem
 from .claude import ErroClaude, LimiteAtingido
 from .metaculus import ErroMetaculus, Metaculus
 from .prever import prever
@@ -173,8 +173,7 @@ def main(args):
         maus = 0
         for q in json.loads((Path(__file__).parent.parent / "testes/perguntas_antigas.json").read_text()):
             r = triagem.triar(q, cfg, datetime.fromisoformat(q["quando"]))
-            certo = r["applies"] == q["esperado"]["applies"] and all(
-                r[k] == v for k, v in q["esperado"].items() if r["applies"])
+            certo = all(r.get(k) == v for k, v in q["esperado"].items())
             maus += not certo
             print(f"{'certo ' if certo else 'ERRADO'} {q['title'][:70]} -> {json.dumps(r)}", flush=True)
         for t, p in (("Will the Fed cut rates in January?", ["Fed rate cut", "Fed decision January"]),
@@ -187,6 +186,22 @@ def main(args):
             maus += not achou
             print(n, achou)
         print("Kalshi, mercados lidos:", len(bolsas._kalshi["linhas"]))
+        return 1 if maus else 0
+    if args == ["empresas"]:  # confirma que a SEC responde e que os trimestres batem certo
+        if not empresas.ligada():
+            print("::warning::Falta o segredo SEC_EMAIL: as contas das empresas estão desligadas.")
+            return 0
+        maus = 0
+        for s, m in (("NFLX", "revenue"), ("AAPL", "revenue"), ("NVDA", "revenue"), ("LLY", "revenue"),
+                     ("COST", "revenue"), ("JPM", "net income"), ("MSFT", "diluted EPS")):
+            try:
+                c = empresas.contas(s, m, datetime.now(timezone.utc))
+                maus += len(c) < 8
+                print(empresas.texto(s, m, c) or f"{s}: SEM DADOS", "\n", flush=True)
+            except (requests.RequestException, ValueError, KeyError, TypeError) as e:
+                maus += 1
+                estado = getattr(getattr(e, "response", None), "status_code", "")
+                print(f"::error::{s}: {type(e).__name__} {estado}")
         return 1 if maus else 0
     if args == ["cotacoes"]:  # confirma que as fontes do Market Pulse respondem
         maus = 0

@@ -20,6 +20,10 @@ jobs:
           cache: pip
       - run: pip install -q -r requirements.txt
       - run: python -m previsor cotacoes
+      - name: Contas das empresas na SEC
+        run: python -m previsor empresas
+        env:
+          SEC_EMAIL: ${{ secrets.SEC_EMAIL }}
 
       - uses: actions/setup-node@v4
         with:

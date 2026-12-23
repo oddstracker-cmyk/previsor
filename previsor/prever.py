@@ -5,7 +5,7 @@ from datetime import datetime, timedelta, timezone
 import numpy as np
 import requests
 
-from . import bolsas, mercado, pedidos, triagem
+from . import bolsas, empresas, mercado, pedidos, triagem
 from .claude import ErroClaude, LimiteAtingido, perguntar
 from .distribuicao import (PERCENTIS, Escala, curva_de_massas, curva_de_percentis,
                            juntar_curvas, normalizar, resumo)
@@ -124,6 +124,9 @@ def prever(q, cfg, modo="completo", agora=None):
     precos = bolsas.procurar(q["title"], leitura["searches"]) if leitura and leitura.get("searches") else []
     if precos:
         ficha += "\n\n" + bolsas.texto(precos)
+    contas = empresas.procurar(leitura, agora)
+    if contas:
+        ficha += "\n\n" + contas
 
     with ThreadPoolExecutor(4) as ex:
         dossies = [d for d in ex.map(lambda k: tentar(investigar, k), inv) if d]
@@ -156,6 +159,8 @@ def prever(q, cfg, modo="completo", agora=None):
         vals.append(motor[0])
         pesos.append(float(sum(pesos)) or 1.0)
         etapas += ", com motor de mercado"
+    if contas:
+        etapas += ", com contas da SEC"
     envio, texto = juntar(q, esc, vals, pesos)
     partes = [f"**Forecast:** {texto}",
               "Weighted combination of independent forecasts, each made through a different lens."]

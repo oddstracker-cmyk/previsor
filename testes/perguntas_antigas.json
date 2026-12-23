@@ -84,7 +84,9 @@
   "quando": "2026-03-02T12:00:00+00:00",
   "scheduled_resolve_time": "2026-04-20T00:00:00Z",
   "esperado": {
-   "applies": false
+   "applies": false,
+   "company": "NFLX",
+   "metric": "revenue"
   }
  },
  {
@@ -96,7 +98,9 @@
   "quando": "2026-03-30T12:00:00+00:00",
   "scheduled_resolve_time": "2026-04-14T00:00:00Z",
   "esperado": {
-   "applies": false
+   "applies": false,
+   "company": "",
+   "metric": "none"
   }
  },
  {
@@ -108,7 +112,9 @@
   "quando": "2026-03-02T12:00:00+00:00",
   "scheduled_resolve_time": "2026-05-01T00:00:00Z",
   "esperado": {
-   "applies": false
+   "applies": false,
+   "company": "",
+   "metric": "none"
   }
  }
 ]
