@@ -23,6 +23,7 @@ Em *Settings > Secrets and variables > Actions*, criar os segredos:
 - `METACULUS_TOKEN`: a chave do bot, em metaculus.com > Settings > My Forecasting Bots.
 - `CLAUDE_CODE_OAUTH_TOKEN`: obtida no Terminal com `claude setup-token`.
 - `ASKNEWS_API_KEY` (opcional): em my.asknews.app; gratuita para quem concorre à Metaculus e só para as competições.
+- `ARENA_API_KEY` (opcional): chave semanal da Prophet Arena (prophetarena.co/weekly). Com ela, o bot responde todos os sábados ao conjunto da semana, em modo económico.
 - `SEC_EMAIL` (opcional): um endereço de contacto, que a SEC exige a quem lê a sua API. Não se envia nem se recebe nada por ele. Sem este segredo, o bot corre sem as contas das empresas.
 
 Depois, em *Actions*, correr **Ensaio na zona de testes**. Se ficar verde, mudar `"ativo"` para `true` em `config.json`.
