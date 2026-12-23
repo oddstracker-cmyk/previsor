@@ -13,6 +13,7 @@ from .distribuicao import (PERCENTIS, Escala, curva_de_massas, curva_de_percenti
 MODOS = {
     "completo": (("present", "past"), pedidos.ORDEM, True),
     "leve": (("both",), pedidos.ORDEM[:3], False),
+    "mercado": (("market",), pedidos.ORDEM_MERCADO, False),
 }
 PESO_REVISOR = 2.0
 

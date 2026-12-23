@@ -127,6 +127,12 @@ def site(tmp_path, monkeypatch):
                            "inbound_outcome_count": 7}, open_lower_bound=False, open_upper_bound=True)},
          "prev": [], "com": [], "falhar": 0}
 
+    def grupo():
+        qs = [{**q, "title": f"Q{i}", "label": f"Q{i}", "resolution_criteria": ""}
+              for i, q in s["q"].items()]
+        return {"id": 900, "title": "Shared title", "group_of_questions": {
+            "resolution_criteria": "Shared criteria", "fine_print": "F", "questions": qs}}
+
     class H(BaseHTTPRequestHandler):
         def log_message(self, *a): pass
 
@@ -140,7 +146,12 @@ def site(tmp_path, monkeypatch):
             if u.path == "/posts/":
                 if parse_qs(u.query)["tournaments"] == ["nao-existe"]:
                     return self.resp({"detail": "no"}, 404)
+                if parse_qs(u.query)["tournaments"] == ["grupo"]:
+                    assert "forecast_type" not in parse_qs(u.query)
+                    return self.resp({"next": None, "results": [grupo()]})
                 return self.resp({"next": None, "results": [{"id": i, "question": q} for i, q in s["q"].items()]})
+            if u.path == "/posts/900/":
+                return self.resp(grupo())
             return self.resp({"question": s["q"][int(u.path.split("/")[2])]})
 
         def do_POST(self):
@@ -150,7 +161,8 @@ def site(tmp_path, monkeypatch):
                 return self.resp({}, 503)
             if "forecast" in self.path:
                 s["prev"].append(d[0])
-                s["q"][d[0]["question"] - 1000]["my_forecasts"] = {"latest": {"forecast_values": [1]}}
+                s["q"][d[0]["question"] - 1000]["my_forecasts"] = {"latest": {
+                    "forecast_values": [1], "start_time": datetime.now(timezone.utc).timestamp()}}
             else:
                 s["com"].append(d)
             self.resp({}, 201)
@@ -237,3 +249,37 @@ def test_ciclo_so_em_repositorio_publico(monkeypatch, publico, esperado):
     monkeypatch.setenv("METACULUS_TOKEN", "segredo")
     monkeypatch.setattr(app, "ciclo", lambda m, cfg: visto.append(cfg["ciclo_minutos"]) or 0)
     assert app.main(["torneios"]) == 0 and visto == [esperado]
+
+
+def test_grupo_preve_cada_pergunta_uma_vez(site):
+    t = [{"id": "grupo", "modo": "mercado", "grupos": True, "rever_horas_antes": 10}]
+    q = site["m"].abertas("grupo", grupos=True)[0][1]
+    assert q["title"] == "Shared title (Q1)" and q["resolution_criteria"] == "Shared criteria"
+    assert app.correr(site["m"], CFG, t) == {"feita": 4}
+    assert {p["question"] for p in site["prev"]} == {1001, 1002, 1003, 1004}
+    assert all(not c["included_forecast"] and "Shared title" in c["text"] for c in site["com"])
+    # Feitas já dentro das últimas horas: não se repetem.
+    assert app.correr(site["m"], CFG, t) == {}
+
+
+def test_grupos_so_quando_pedidos(site):
+    assert len(site["m"].abertas("x")) == 4
+    assert app.correr(site["m"], CFG, [{"id": "x", "modo": "leve"}]) == {"feita": 4}
+
+
+def test_quando_se_reve_uma_previsao():
+    agora = datetime.now(timezone.utc)
+
+    def q(feita_ha, fecha_em):
+        return {"scheduled_close_time": (agora + timedelta(hours=fecha_em)).isoformat(),
+                "my_forecasts": {"latest": {"forecast_values": [1],
+                                            "start_time": (agora - timedelta(hours=feita_ha)).timestamp()}}}
+    m = Metaculus("x")
+    uma, fecho, dias = {}, {"rever_horas_antes": 10}, {"renovar_dias": 45}
+    assert app.por_prever(m, {"my_forecasts": {"latest": None}}, uma, agora)
+    assert not app.por_prever(m, q(2000, 5), uma, agora)
+    assert app.por_prever(m, q(48, 5), fecho, agora)
+    assert not app.por_prever(m, q(48, 20), fecho, agora)
+    assert not app.por_prever(m, q(1, 5), fecho, agora)
+    assert app.por_prever(m, q(46 * 24, 3000), dias, agora)
+    assert not app.por_prever(m, q(44 * 24, 3000), dias, agora)

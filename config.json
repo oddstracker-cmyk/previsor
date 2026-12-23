@@ -3,10 +3,12 @@
   "torneios": [
     {"id": "spring-futureeval-2027", "modo": "completo"},
     {"id": "fall-futureeval-2026", "modo": "completo"},
-    {"id": "minibench", "modo": "leve"}
+    {"id": "minibench", "modo": "leve"},
+    {"id": "market-pulse-27q1", "modo": "mercado", "grupos": true, "rever_horas_antes": 10},
+    {"id": "33016", "modo": "completo", "grupos": true, "renovar_dias": 45}
   ],
   "torneio_de_teste": "bot-testing-area",
-  "modelo_investigacao": {"completo": "opus", "leve": "sonnet"},
+  "modelo_investigacao": {"completo": "opus", "leve": "sonnet", "mercado": "opus"},
   "modelo_previsao": "opus",
   "perguntas_em_paralelo": 3,
   "minutos_maximos": 40,

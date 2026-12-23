@@ -19,6 +19,12 @@ INVESTIGAR = {
 2. Recent developments and any scheduled event before resolution.
 3. Base rate: for events, real counts from a reference class over similar windows; for quantities, the recent series and the typical change over a horizon equal to the time left.
 4. Prediction markets, odds, futures, consensus or official projections, with value, date and link.""",
+    "market": """Your task: give the forecasters the numbers they need. Do not forecast.
+1. Read the resolution criteria literally: exact instrument, source, unit, first and last day of the window, and whether the window has already started. If it has, report the change so far.
+2. Latest level of each instrument named, with date and time, from the resolution source if possible.
+3. For market prices: the last twelve or more comparable windows of the same length, value by value, with their mean and standard deviation, and current implied volatility. For two assets, the volatility of the difference, not of each one.
+4. For company results: company guidance, latest analyst consensus with its range, and the surprise (reported minus consensus) in each of the last eight quarters. Say whether figures are GAAP or adjusted, and which one the question uses.
+5. Scheduled events inside the window: earnings dates, central bank meetings, inflation and jobs releases, contract rolls, holidays.""",
 }
 
 INVESTIGAR_FIM = """
@@ -33,6 +39,10 @@ LENTES = {
 }
 
 ORDEM = tuple(LENTES)
+
+LENTES["volatility"] = """Your lens is QUANTITATIVE. Treat short-window returns as centred close to zero, or to the forward, unless the window has already started. Take the spread from the volatility of the exact quantity asked, scaled to the trading days left, and use fat tails. For a maximum over a window, model the maximum, not the end value. For company results, centre on guidance and consensus corrected by the usual surprise, with the spread of past surprises."""
+
+ORDEM_MERCADO = ("base rates", "resolution and procedure", "volatility")
 
 CRITICO = """You are the last reviewer. Below are the research briefs and the independent forecasts of your colleagues.
 Find what decides this question. Check with web search the one or two facts the forecasts depend on most, especially where colleagues disagree, where they may have misread the resolution criteria or units, or where fresh news could settle it. Then give your own forecast. Do not simply average theirs, and do not move away from them without a reason you can state."""

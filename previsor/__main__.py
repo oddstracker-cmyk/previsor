@@ -20,33 +20,54 @@ def _fecho(q):
             else datetime.max.replace(tzinfo=timezone.utc))
 
 
-def tratar(m, cfg, post_id, modo, repetir=False):
+def por_prever(m, q, t, agora=None):
+    """Uma só previsão por pergunta, salvo se o torneio pedir revisão:
+    perto do fecho (só conta a previsão em vigor nessa altura) ou de tantos em
+    tantos dias (perguntas longas, em que conta a média ao longo do tempo)."""
+    if not m.ja_prevista(q):
+        return True
+    feita = m.quando_prevista(q)
+    if feita is None:
+        return False
+    agora = agora or datetime.now(timezone.utc)
+    if t.get("rever_horas_antes"):
+        final = _fecho(q) - timedelta(hours=t["rever_horas_antes"])
+        if feita < final <= agora:
+            return True
+    return bool(t.get("renovar_dias")) and agora - feita >= timedelta(days=t["renovar_dias"])
+
+
+def tratar(m, cfg, post_id, t, repetir=False, qid=None):
     """Devolve 'feita', 'saltada', 'limite' ou 'falhou'. Nunca escreve a previsão no registo."""
+    nome = f"{post_id}/{qid}" if t.get("grupos") else str(post_id)
     try:
-        q = m.pergunta(post_id)
-        if m.ja_prevista(q) and not repetir:
+        q = m.pergunta(post_id, qid)
+        if not repetir and not por_prever(m, q, t):
             return "saltada"
         margem = timedelta(minutes=cfg["minutos_minimos_ate_fechar"])
         if q.get("status") != "open" or _fecho(q) - datetime.now(timezone.utc) < margem:
             return "saltada"
-        envio, comentario, etapas = prever(q, cfg, modo)
-        print(f"{post_id}: {etapas}", flush=True)
+        envio, comentario, etapas = prever(q, cfg, t["modo"])
+        print(f"{nome}: {etapas}", flush=True)
         if repetir:  # só na zona de testes: guarda o texto para se poder rever
             Path("ensaio").mkdir(exist_ok=True)
             Path(f"ensaio/{post_id}.md").write_text(f"# {q['title']}\n\n{comentario}\n")
         # As regras pedem uma só previsão por pergunta: confirma antes de enviar.
-        if not repetir and m.ja_prevista(m.pergunta(post_id)):
+        if not repetir and not por_prever(m, m.pergunta(post_id, qid), t):
             return "saltada"
         m.prever(q["id"], **envio)
-        m.comentar(post_id, comentario)
-        if not m.ja_prevista(m.pergunta(post_id)):
-            print(f"::error::{post_id}: a previsão não ficou registada")
+        # Num grupo, o comentário fica no conjunto: diz-se a que pergunta respeita.
+        m.comentar(post_id, f"**{q['title']}**\n\n{comentario}" if t.get("grupos") else comentario,
+                   com_previsao=not t.get("grupos"))
+        if not m.ja_prevista(m.pergunta(post_id, qid)):
+            print(f"::error::{nome}: a previsão não ficou registada")
             return "falhou"
         return "feita"
     except LimiteAtingido:
         return "limite"
-    except (ErroClaude, ErroMetaculus, requests.RequestException, ValueError, KeyError) as e:
-        print(f"::error::{post_id}: {type(e).__name__}: {str(e)[:300]}")
+    except (ErroClaude, ErroMetaculus, requests.RequestException, ValueError, KeyError,
+            StopIteration) as e:
+        print(f"::error::{nome}: {type(e).__name__}: {str(e)[:300]}")
         return "falhou"
 
 
@@ -54,17 +75,17 @@ def correr(m, cfg, torneios, repetir=False):
     fila, vistos = [], set()
     for t in torneios:
         try:
-            abertas = m.abertas(t["id"])
+            abertas = m.abertas(t["id"], grupos=t.get("grupos", False))
         except (ErroMetaculus, requests.RequestException) as e:
             # Um torneio que ainda não existe não pode parar os outros.
             print(f"::warning::{t['id']}: {str(e)[:200]}")
             continue
         for pid, q in abertas:
-            if pid not in vistos and (repetir or not m.ja_prevista(q)):
-                vistos.add(pid)
-                fila.append((_fecho(q), pid, t["modo"]))
+            if q["id"] not in vistos and (repetir or por_prever(m, q, t)):
+                vistos.add(q["id"])
+                fila.append((_fecho(q), pid, q["id"], t))
         print(f"{t['id']}: {len(abertas)} abertas")
-    fila.sort()
+    fila.sort(key=lambda x: x[:3])
     fim = time.monotonic() + cfg["minutos_maximos"] * 60
     conta = {}
     parar = False
@@ -73,7 +94,7 @@ def correr(m, cfg, torneios, repetir=False):
         nonlocal parar
         if parar or time.monotonic() > fim:
             return "adiada"
-        r = tratar(m, cfg, item[1], item[2], repetir)
+        r = tratar(m, cfg, item[1], item[3], repetir, item[2])
         parar = parar or r == "limite"
         print(f"{item[1]}: {r}", flush=True)
         return r
