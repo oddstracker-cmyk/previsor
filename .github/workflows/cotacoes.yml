@@ -1,22 +1,9 @@
-name: Verificar as cotações
 
-on:
-  workflow_dispatch:
-
-permissions:
-  contents: read
-
-jobs:
-  cotacoes:
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    steps:
-      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
         with:
-          persist-credentials: false
-      - uses: actions/setup-python@v5
-        with:
-          python-version: "3.12"
-          cache: pip
-      - run: pip install -q -r requirements.txt
-      - run: python -m previsor cotacoes
+          node-version: "22"
+      - run: npm install -g --silent @anthropic-ai/claude-code@2.1.356
+      - name: Triagem de perguntas antigas e preços nos mercados de previsão
+        run: python -m previsor triagem
+        env:
+          CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}

@@ -3,9 +3,9 @@ from datetime import date, datetime, timedelta, timezone
 import numpy as np
 import pytest
 
-from previsor import mercado as M, prever as P
+from previsor import bolsas as B, mercado as M, prever as P
 from previsor.distribuicao import Escala
-from test_bot import CFG, pergunta, site, verificar  # noqa: F401
+from test_bot import CFG, pergunta, sem_rede, site, verificar  # noqa: F401
 
 AGORA = datetime(2027, 1, 11, 13, tzinfo=timezone.utc)
 YF = "[x](https://finance.yahoo.com/quote/{}/history/) "
@@ -124,3 +124,93 @@ def test_sem_o_fecho_da_vespera_nao_ha_conta():
     a = [x for x in a if x[0] != date(2027, 1, 8)]
     with pytest.raises(ValueError):
         M.simular(M.ler(DIF), {"NQ=F": a, "ES=F": b}, AGORA, np.random.default_rng(0))
+
+
+def leitura(**k):
+    return {"applies": True, "form": "ending value", "series": ["^GSPC"], "start": "2027-01-22", "end": "2027-01-22",
+            "intraday": False, "side": "none", "threshold": 0, "searches": ["S&P 500"], **k}
+
+
+BIN = pergunta(8, "binary") | {"title": "Will it close above X?"}
+
+
+@pytest.mark.parametrize("forma", ["ending value", "maximum", "minimum", "average", "percent change"])
+@pytest.mark.parametrize("ultimo", [date(2027, 1, 8), date(2027, 1, 14)])
+def test_formas_gerais(monkeypatch, forma, ultimo):
+    s = serie(0.01, ultimo=ultimo)
+    monkeypatch.setattr(M, "buscar", lambda n: s)
+    agora = datetime(ultimo.year, ultimo.month, ultimo.day, 23, tzinfo=timezone.utc)
+    p = M.validar(leitura(form=forma, start="2027-01-11", intraday=True), DIF, agora)
+    v, _ = M.simular(p, {"^GSPC": s}, agora, np.random.default_rng(0))
+    f = s[-1][2]
+    centro = {"percent change": 0 if ultimo.day == 8 else 100 * (f / [c for d, _, c in s if d.day == 8 and
+              d.year == 2027][0] - 1)}.get(forma, f)
+    assert np.isfinite(v).all() and v.std() > 0
+    folga = 1 if forma == "percent change" else f * 0.05
+    assert abs(np.median(v) - centro) < folga
+    if forma == "maximum":
+        assert np.median(v) > f
+    if forma == "minimum":
+        assert np.median(v) < f
+
+
+def test_limiares(monkeypatch):
+    s = serie(0.01)
+    monkeypatch.setattr(M, "buscar", lambda n: s)
+    f = s[-1][2]
+    def p(**k):
+        return M.prever_mercado(BIN, None, AGORA, leitura(**k))[0]
+    assert p(side="above", threshold=f) == pytest.approx(0.5, abs=0.06)
+    assert p(side="above", threshold=f * 1.03) + p(side="below", threshold=f * 1.03) == pytest.approx(1, abs=0.02)
+    assert p(form="maximum", start="2027-01-11", side="above", threshold=f * 1.03) > p(side="above", threshold=f * 1.03)
+    with pytest.raises(ValueError):
+        p(side="above", threshold=f * 1000)
+    with pytest.raises(ValueError):
+        p(side="none")
+
+
+def test_o_caminho_binario_junta_o_motor(site, monkeypatch):  # noqa: F811
+    s = serie(0.01)
+    monkeypatch.setattr(M, "buscar", lambda n: s)
+    monkeypatch.setattr(P.triagem, "triar", lambda *a: leitura(side="above", threshold=s[-1][2]))
+    envio, texto, etapas = P.prever(BIN, CFG, "completo", AGORA)
+    assert 0.25 < envio["binaria"] < 0.45 and "motor" in etapas  # 20% do Claude e 50% do motor
+
+
+def test_leitura_disparatada_e_ignorada(site, monkeypatch):  # noqa: F811
+    monkeypatch.setattr(M, "buscar", lambda n: serie(0.01, nivel=5e6))
+    monkeypatch.setattr(P.triagem, "triar", lambda *a: leitura())
+    q2 = q("What will the level be on January 22, 2027?", "", "Level")
+    assert "motor" not in P.prever(q2, CFG, "completo", AGORA)[2]
+
+
+def test_limite_total_so_usa_o_motor_se_faltar_pouco(site, monkeypatch):  # noqa: F811
+    monkeypatch.setattr(M, "buscar", lambda n: serie(0.01, semente=len(n)))
+    monkeypatch.setenv("FALSO_CLAUDE", "limite")
+    longe = DIF | {"scheduled_close_time": (AGORA + timedelta(hours=5)).isoformat()}
+    with pytest.raises(P.LimiteAtingido):
+        P.prever(longe, CFG, "mercado", AGORA)
+    perto = DIF | {"scheduled_close_time": (AGORA + timedelta(minutes=40)).isoformat()}
+    assert P.prever(perto, CFG, "mercado", AGORA)[0]["cdf"]
+
+
+def test_mercados_de_previsao(monkeypatch):
+    B._kalshi["quando"] = None
+    def get(url, **k):
+        if "polymarket" in url:
+            return {"events": [{"title": "Fed", "markets": [
+                {"question": "Fed rate cut in January?", "outcomes": '["Yes", "No"]', "outcomePrices": '["0.12", "0.88"]',
+                 "volume": "90000", "endDate": "2027-01-28T00:00:00Z", "description": "Rules", "active": True, "closed": False},
+                {"question": "Fed rate cut in 2020?", "outcomes": '["Yes", "No"]', "outcomePrices": '["0", "1"]', "closed": True}]}]}
+        if "kalshi" in url:
+            return {"cursor": "", "events": [{"title": "Fed decision in January", "markets": [
+                {"status": "active", "yes_sub_title": "Cut 25bps rate", "yes_bid_dollars": "0.1000", "yes_ask_dollars": "0.1200",
+                 "volume_fp": "5000.00", "close_time": "2027-01-27T19:00:00Z", "rules_primary": "If..."},
+                {"status": "active", "yes_sub_title": "Hike rate", "yes_bid_dollars": "0.0000", "yes_ask_dollars": "0.9900"}]}]}
+        raise B.requests.ConnectionError("fora")
+    monkeypatch.setattr(B, "_get", get)
+    monkeypatch.setattr(B, "FONTES", {"Polymarket": B.polymarket, "Kalshi": B.kalshi, "Manifold": B.manifold})
+    c = B.procurar("Will the Fed cut its rate in January 2027?", ["Fed rate cut", "Fed decision January"])
+    assert [round(x["preco"], 2) for x in sorted(c, key=lambda x: x["preco"])] == [0.11, 0.12]
+    assert "12.0%" in B.texto(c) and "2020" not in B.texto(c) and B.texto([]) == ""
+    B._kalshi["quando"] = None

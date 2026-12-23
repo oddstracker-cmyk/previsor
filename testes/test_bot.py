@@ -10,7 +10,7 @@ from urllib.parse import parse_qs, urlparse
 import numpy as np
 import pytest
 
-from previsor import __main__ as app
+from previsor import __main__ as app, bolsas, claude
 from previsor.distribuicao import (PERCENTIS, Escala, curva_de_massas,
                                    curva_de_percentis, normalizar)
 from previsor.metaculus import Metaculus
@@ -25,6 +25,10 @@ assert "METACULUS_TOKEN" not in os.environ, "a chave da Metaculus chegou ao Clau
 assert a[a.index("--tools") + 1] in ("", "WebSearch,WebFetch")
 if modo == "limite":
     print(json.dumps({"is_error": True, "result": "You've hit your limit"})); sys.exit(1)
+if modo == "opus_esgotado" and a[a.index("--model") + 1] == "opus":
+    print(json.dumps({"is_error": True, "result": "You've hit your Opus limit \u00b7 resets 3:45pm"})); sys.exit(1)
+if modo.startswith("revisor") and "You are the last reviewer" in pedido:
+    print(json.dumps({"is_error": True, "result": "You've hit your session limit"})); sys.exit(1)
 if "--json-schema" not in a:
     if modo == "sem_pesquisa":
         print(json.dumps({"is_error": True, "result": "overloaded"})); sys.exit(1)
@@ -35,6 +39,8 @@ if modo == "sem_pesquisa":
     assert a[a.index("--tools") + 1], "sem dossiê, a previsão tem de poder pesquisar"
 p = json.loads(a[a.index("--json-schema") + 1])["properties"]
 r = {"reasoning": "Because."}
+if "applies" in p:
+    r = {"applies": False, "searches": ["one two"]}
 if "probability" in p: r["probability"] = 0.2
 if "probabilities" in p:
     n = p["probabilities"]["minItems"]; r["probabilities"] = [1 / n] * n
@@ -110,6 +116,11 @@ def test_juntar():
     o = juntar({"type": "multiple_choice", "options": ["a", "b", "c"]}, None,
                [np.array([1, 0, 0.])] * 2, [1, 1])[0]["opcoes"]
     assert abs(sum(o.values()) - 1) < 1e-9 and min(o.values()) >= 0.0099
+
+
+@pytest.fixture(autouse=True)
+def sem_rede(monkeypatch):
+    monkeypatch.setattr(bolsas, "FONTES", {})
 
 
 @pytest.fixture
@@ -290,3 +301,29 @@ def test_quando_se_reve_uma_previsao():
                           fecho, agora)
     assert app.por_prever(m, q(46 * 24, 3000), dias, agora)
     assert not app.por_prever(m, q(44 * 24, 3000), dias, agora)
+
+
+def test_so_uma_familia_esgotada_usa_a_outra(site, monkeypatch):
+    monkeypatch.setenv("FALSO_CLAUDE", "opus_esgotado")
+    assert app.correr(site["m"], CFG, [{"id": "x", "modo": "completo"}]) == {"feita": 4}
+
+
+def test_limite_a_meio_aproveita_o_que_ja_esta_feito(site, monkeypatch, capsys):
+    monkeypatch.setenv("FALSO_CLAUDE", "revisor")
+    assert app.correr(site["m"], CFG, [{"id": "x", "modo": "completo"}]) == {"feita": 4}
+    assert "previsões 4/5" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize("texto,classe", [
+    ("You've hit your Opus limit \u00b7 resets 3:45pm", claude.LimiteDeModelo),
+    ("You've hit your session limit", claude.LimiteAtingido),
+    ("You've hit your weekly limit \u00b7 resets Mon", claude.LimiteAtingido),
+    ("Claude usage limit reached", claude.LimiteAtingido), ("Overloaded", None)])
+def test_mensagens_de_limite(texto, classe):
+    assert claude._limite(texto) is classe
+
+
+def test_perguntas_longas_entram_a_conta_gotas(site):
+    t = [{"id": "x", "modo": "leve", "maximo_por_volta": 3}]
+    assert app.correr(site["m"], CFG, t) == {"feita": 3}
+    assert app.correr(site["m"], CFG, t) == {"feita": 1}

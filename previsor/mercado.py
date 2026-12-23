@@ -1,9 +1,10 @@
-"""Perguntas de mercado do Market Pulse: previsão estatística, sem modelo de linguagem.
+"""Perguntas sobre preços e taxas: previsão estatística, sem modelo de linguagem.
 
-Três formas: diferença de retornos entre dois ativos, valor de uma série no fim do
-período e máximo do VIX no período. As séries leem-se das ligações que a própria
-pergunta indica (Yahoo Finance e FRED). A incerteza vem dos movimentos diários
-passados, ajustados à volatilidade atual; não há opinião sobre a direção.
+Formas: valor numa data, máximo, mínimo ou média num período, variação percentual e
+diferença de retornos entre dois ativos; também "acima/abaixo de X". No Market Pulse
+a pergunta lê-se por regras fixas; nas outras, a leitura vem da triagem (triagem.py)
+e é validada aqui contra os dados. A incerteza vem dos movimentos diários passados,
+ajustados à volatilidade atual; não há opinião sobre a direção.
 """
 import math
 import re
@@ -99,14 +100,18 @@ def ler(q):
     return None
 
 
-def dias_uteis(a, b):
-    """Dias de negociação em ]a, b]."""
-    return sum((a + timedelta(days=i)).weekday() < 5 and a + timedelta(days=i) not in FERIADOS
-               for i in range(1, (b - a).days + 1))
+def dias_uteis(a, b, todos=False):
+    """Dias de negociação em ]a, b]; `todos` para ativos que negoceiam ao fim de semana."""
+    return len(datas(a, b, todos))
 
 
-def volatilidade(x):
-    """Desvio diário conhecido no fim de cada dia; só usa o passado."""
+def datas(a, b, todos=False):
+    ds = (a + timedelta(days=i) for i in range(1, (b - a).days + 1))
+    return [d for d in ds if todos or (d.weekday() < 5 and d not in FERIADOS)]
+
+
+def variancias(x):
+    """(recente, longa) conhecidas no fim de cada dia; só usam o passado."""
     x2 = np.asarray(x, float) ** 2
     ew = np.empty(len(x2))
     ew[0] = x2[:20].mean()
@@ -114,25 +119,31 @@ def volatilidade(x):
         ew[i] = LAMBDA * ew[i - 1] + (1 - LAMBDA) * min(x2[i], 16 * ew[i - 1])
     c, k = np.r_[0, np.cumsum(x2)], np.arange(1, len(x2) + 1)
     n = np.minimum(k, JANELA_LONGA)
-    return np.sqrt(np.maximum(PESO_RECENTE * ew + (1 - PESO_RECENTE) * (c[k] - c[k - n]) / n, 1e-14))
+    return ew, (c[k] - c[k - n]) / n
 
 
-def somas(x, dias, rng):
-    """Amostras da soma dos próximos `dias` movimentos (aceita frações de dia)."""
-    if dias <= 0:
-        return np.zeros(AMOSTRAS)
-    s = volatilidade(x)
+def passos(x, dias, rng, primeiro=1.0, extra=None):
+    """Matriz (amostras, dias) de movimentos futuros; `primeiro` é a parte de hoje por correr.
+
+    `extra` são valores do mesmo dia histórico (p. ex. máximo/fecho), sorteados em conjunto.
+    """
+    ew, lg = variancias(x)
+    s = np.sqrt(np.maximum(PESO_RECENTE * ew + (1 - PESO_RECENTE) * lg, 1e-14))
     z = (x[1:] / s[:-1])[-MEMORIA:]
-    k = math.ceil(dias)
-    e = rng.choice(z - z.mean(), size=(AMOSTRAS, k))
-    e[:, -1] *= math.sqrt(dias - (k - 1))
-    return e.sum(1) * s[-1]
+    i = rng.integers(0, len(z), (AMOSTRAS, dias))
+    dp = np.full(dias, s[-1])
+    dp[:1] *= math.sqrt(primeiro)
+    m = (z - z.mean())[i] * dp
+    return m if extra is None else (m, extra[1:][-MEMORIA:][i])
 
 
-def maximos(alto, fecho, salto, dias, rng):
-    """Máximo futuro, com mais peso aos dias em que o nível era parecido com o de hoje."""
+def analogos(valores, fecho, salto, dias, rng, f=np.max):
+    """Para o VIX, que volta ao normal: o que se seguiu aos dias em que o nível era parecido.
+
+    f resume os `valores` da janela que começa `salto` dias depois e dura `dias`.
+    """
     lf, n = np.log(fecho), len(fecho) - salto - dias
-    r = np.log(np.lib.stride_tricks.sliding_window_view(alto[salto + 1:], dias).max(1)[:n]) - lf[:n]
+    r = np.log(f(np.lib.stride_tricks.sliding_window_view(valores[salto + 1:], dias), axis=1)[:n]) - lf[:n]
     p = np.exp(-0.5 * ((lf[:n] - lf[-1]) / PROXIMIDADE_VIX) ** 2) + 1e-4
     return fecho[-1] * np.exp(rng.choice(r, AMOSTRAS, p=p / p.sum()) + rng.normal(0, 0.015, AMOSTRAS))
 
@@ -142,33 +153,92 @@ def _resto_de_hoje(agora):
     return min(max((21 - agora.hour - agora.minute / 60) / 22, 0), 1)
 
 
+def _futuro(ultimo, fim, agora, todos):
+    """(datas por simular, fração do primeiro dia). Hoje conta se a sessão ainda corre."""
+    ds = datas(ultimo, fim, todos)
+    resto = _resto_de_hoje(agora) if ultimo == agora.date() and ultimo <= fim else 0
+    return ([ultimo] + ds, resto) if resto > 0 else (ds, 1.0)
+
+
+def _diferenca(p, dados, agora, rng):
+    ini, fim, vespera = p["inicio"], p["fim"], p["inicio"] - timedelta(days=1)
+    a, b = ({d: c for d, _, c in dados[n] if c > 0} for n in p["series"])
+    dias = sorted(set(a) & set(b))
+    A, B = np.array([a[d] for d in dias]), np.array([b[d] for d in dias])
+    visto = 0.0
+    if dias[-1] >= ini:
+        i0 = max(i for i, d in enumerate(dias) if d < ini)
+        if dias_uteis(dias[i0], vespera):
+            raise ValueError("falta o fecho da véspera do período")
+        visto = 100 * (A[-1] / A[i0] - B[-1] / B[i0])
+    ds, resto = _futuro(dias[-1], fim, agora, False)
+    ds = [d for d in ds if d >= ini]
+    v = np.full(AMOSTRAS, visto)
+    if ds:
+        v = v + 100 * passos(A[1:] / A[:-1] - B[1:] / B[:-1], len(ds), rng, resto).sum(1)
+    return v, f"{visto:+.2f} pp so far in the window, {len(ds)} trading days left"
+
+
 def simular(p, dados, agora, rng):
     """Amostras do resultado e uma nota sobre o que já se sabe."""
-    ini, fim, vespera = p["inicio"], p["fim"], p["inicio"] - timedelta(days=1)
-    s = [dados[n] for n in p["series"]]
     if p["forma"] == "difference of returns":
-        a, b = ({d: c for d, _, c in x if c > 0} for x in s)
-        dias = sorted(set(a) & set(b))
-        A, B = np.array([a[d] for d in dias]), np.array([b[d] for d in dias])
-        visto, n = 0.0, dias_uteis(max(dias[-1], vespera), fim)
-        if dias[-1] >= ini:
-            i0 = max(i for i, d in enumerate(dias) if d < ini)
-            if dias_uteis(dias[i0], vespera):
-                raise ValueError("falta o fecho da véspera do período")
-            visto = 100 * (A[-1] / A[i0] - B[-1] / B[i0])
-            n += _resto_de_hoje(agora) if dias[-1] == agora.date() else 0
-        v = visto + 100 * somas(A[1:] / A[:-1] - B[1:] / B[:-1], n, rng)
-        return v, f"{visto:+.2f} pp so far in the window, {n:.1f} trading days left"
-    dias = [d for d, _, _ in s[0]]
-    alto, fecho = (np.array([linha[k] for linha in s[0]]) for k in (1, 2))
-    if p["forma"] == "ending value":
-        n = dias_uteis(dias[-1], fim) + (_resto_de_hoje(agora) if dias[-1] == agora.date() else 0)
-        v = fecho[-1] * np.exp(somas(np.diff(np.log(fecho)), n, rng))
-        return v, f"last value {fecho[-1]:g} on {dias[-1]}, {n:.1f} trading days left"
-    visto = max((h for d, h in zip(dias, alto) if d >= ini), default=0.0)
-    n = dias_uteis(max(dias[-1], vespera), fim)
-    v = maximos(alto, fecho, dias_uteis(dias[-1], vespera), n, rng) if n else np.full(AMOSTRAS, visto)
-    return np.maximum(v, visto), f"last value {fecho[-1]:g} on {dias[-1]}, window high so far {visto or 'none'}, {n} days left"
+        return _diferenca(p, dados, agora, rng)
+    ini, fim, forma = p["inicio"], p["fim"], p["forma"]
+    s = dados[p["series"][0]]
+    dias = [d for d, _, _ in s]
+    alto, fecho = (np.array([linha[k] for linha in s]) for k in (1, 2))
+    todos = any(d.weekday() >= 5 for d in dias[-30:])
+    ds, resto = _futuro(dias[-1], fim, agora, todos)
+    dentro = np.array([d >= ini for d in dias])
+    nota = f"last value {fecho[-1]:g} on {dias[-1]}, {len(ds)} trading days left"
+    if forma == "maximum" and p["series"] == ["^VIX"]:
+        visto, n = alto[dentro].max() if dentro.any() else 0.0, len([d for d in ds if d >= ini and d > dias[-1]])
+        v = analogos(alto, fecho, len([d for d in ds if dias[-1] < d < ini]), n, rng) if n else np.full(AMOSTRAS, visto)
+        return np.maximum(v, visto), nota + (f", window high so far {visto:g}" if visto else "")
+    if forma == "ending value" and p["series"] == ["^VIX"]:
+        n = len([d for d in ds if d > dias[-1]])
+        return analogos(fecho, fecho, n - 1, 1, rng) if n else np.full(AMOSTRAS, fecho[-1]), nota
+    if fecho.min() <= 0:
+        raise ValueError("série com valores negativos")
+    razao = np.log(np.maximum(alto, fecho) / fecho)[1:]
+    if ds:
+        m, h = passos(np.diff(np.log(fecho)), len(ds), rng, resto, razao)
+        niveis = fecho[-1] * np.exp(np.cumsum(m, 1))
+        altos = niveis * np.exp(h) if p.get("intradia") else niveis
+        k = np.array([d >= ini for d in ds])
+    else:
+        niveis = altos = np.full((AMOSTRAS, 1), fecho[-1])
+        k = np.array([False])
+    # Hoje, se a sessão ainda corre, o valor em curso não é fecho: só conta para máximos e mínimos.
+    fechado = dentro & np.array([not (ds and d == ds[0]) for d in dias])
+    if forma == "ending value":
+        return niveis[:, -1], nota
+    if forma == "percent change":
+        antes = [i for i, d in enumerate(dias) if d < ini]
+        if dias[-1] >= ini - timedelta(days=1) or dias_uteis(dias[-1], ini - timedelta(days=1), todos) == 0:
+            base = fecho[antes[-1]]
+        else:  # o período ainda não começou: a base também é incerta
+            base = niveis[:, max((~k).sum() - 1, 0)]
+        return 100 * (niveis[:, -1] / base - 1), nota
+    if forma == "average":
+        soma, n = fecho[fechado].sum(), fechado.sum()
+        if not n + k.sum():
+            raise ValueError("período sem dias")
+        return (soma + niveis[:, k].sum(1)) / (n + k.sum()), nota + f", {n} days of the window already known"
+    if forma in ("maximum", "minimum"):
+        maior = forma == "maximum"
+        # Sem mínimos intradiários nos dados, o mínimo intradiário usa a amplitude do máximo.
+        fut = altos if maior or not p.get("intradia") else niveis * np.exp(-h) if ds else niveis
+        f = np.max if maior else np.min
+        v = f(fut[:, k], 1) if k.any() else np.full(AMOSTRAS, -np.inf if maior else np.inf)
+        if dentro.any():
+            visto = f((alto if maior and p.get("intradia") else fecho)[dentro])
+            v = (np.maximum if maior else np.minimum)(v, visto)
+            nota += f", window {forma} so far {visto:g}"
+        if not np.isfinite(v).all():
+            raise ValueError("período sem dias")
+        return v, nota
+    raise ValueError(f"forma desconhecida: {forma}")
 
 
 def curva(amostras, esc):
@@ -181,18 +251,48 @@ def curva(amostras, esc):
     return (0.5 * (1 + np.tanh(0.85 * z))).mean(1)
 
 
-def prever_mercado(q, esc, agora=None):
-    """(curva, texto em inglês), ou None se a pergunta não for desta família."""
-    p = ler(q)
-    if not p:
-        return None
+FORMAS = ("ending value", "maximum", "minimum", "average", "percent change", "difference of returns")
+
+
+def validar(p, q, agora):
+    """Aceita a leitura da triagem só se for coerente; senão levanta ValueError."""
+    ini, fim = (date.fromisoformat(p[k]) for k in ("start", "end"))
+    series = [x.strip() for x in p["series"] if x.strip()]
+    if p["form"] not in FORMAS or len(series) != (2 if p["form"] == "difference of returns" else 1):
+        raise ValueError("leitura incompleta")
+    if p["form"] == "ending value":
+        ini = fim
+    if ini > fim or not 0 <= (fim - agora.date()).days <= 200 or (fim - ini).days > 200:
+        raise ValueError("datas fora do alcance")
+    if q["type"] == "binary" and p["side"] not in ("above", "below"):
+        raise ValueError("falta o lado")
+    return {"forma": p["form"], "series": series, "inicio": ini, "fim": fim, "intradia": bool(p["intraday"]),
+            "limiar": float(p["threshold"]), "lado": p["side"]}
+
+
+def prever_mercado(q, esc, agora=None, leitura=None):
+    """(curva ou probabilidade, texto em inglês), ou None se não for uma pergunta de preços."""
     agora = agora or datetime.now(timezone.utc)
+    p = ler(q) or (validar(leitura, q, agora) if leitura and leitura.get("applies") else None)
+    if not p or q["type"] not in ("binary", "numeric", "discrete"):
+        return None
     dados = {n: buscar(n) for n in p["series"]}
     for n, d in dados.items():
-        if len(d) < 400 or (agora.date() - d[-1][0]).days > 7:
-            raise ValueError(f"dados insuficientes ou antigos: {n}")
+        espaco = np.median([(b[0] - a[0]).days for a, b in zip(d[-60:], d[-59:])]) if len(d) >= 400 else 99
+        if espaco > 3 or (agora.date() - d[-1][0]).days > 7:
+            raise ValueError(f"dados insuficientes, antigos ou não diários: {n}")
     v, nota = simular(p, dados, agora, np.random.default_rng(q["id"]))
     pc = ", ".join(f"{x:.4g}" for x in np.percentile(v, [5, 25, 50, 75, 95]))
-    return curva(v, esc), (f"Statistical model of the {p['forma']} of {' vs '.join(p['series'])}, "
-                           f"{p['inicio']} to {p['fim']}: {nota}. Percentiles 5/25/50/75/95: {pc}. "
-                           "Past daily moves rescaled to current volatility, with no view on direction.")
+    texto = (f"Statistical model of the {p['forma']} of {' vs '.join(p['series'])}, "
+             f"{p['inicio']} to {p['fim']}: {nota}. Percentiles 5/25/50/75/95: {pc}. ")
+    if esc is None:
+        if not 0.02 < np.mean(v > p["limiar"]) < 0.98 and abs(np.log(abs(np.median(v) / p["limiar"]))) > 1:
+            raise ValueError("limiar noutra escala")
+        prob = float(np.mean(v >= p["limiar"]) if p["lado"] == "above" else np.mean(v <= p["limiar"]))
+        prob = min(max(prob, 0.01), 0.99)
+        return prob, texto + (f"Implied probability of {p['lado']} {p['limiar']:g}: {prob:.3f}. "
+                              "No view on direction.")
+    folga = abs(esc.max - esc.min)
+    if not esc.min - folga < np.median(v) < esc.max + folga:
+        raise ValueError("valores noutra escala")
+    return curva(v, esc), texto + ("Past daily moves rescaled to current volatility, with no view on direction.")

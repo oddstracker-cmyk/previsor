@@ -1,11 +1,11 @@
 """Da pergunta à previsão: investigar, prever por várias lentes, rever, juntar."""
 from concurrent.futures import ThreadPoolExecutor
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 import numpy as np
 import requests
 
-from . import mercado, pedidos
+from . import bolsas, mercado, pedidos, triagem
 from .claude import ErroClaude, LimiteAtingido, perguntar
 from .distribuicao import (PERCENTIS, Escala, curva_de_massas, curva_de_percentis,
                            juntar_curvas, normalizar, resumo)
@@ -69,6 +69,13 @@ def _mostrar(q, r):
     return f"{k} {r[k]}" + (f", below {r['below']}, above {r['above']}" if "below" in r else "")
 
 
+def _urgente(q, agora):
+    """Falta menos de uma hora para a pontuação ou para o fecho."""
+    horas = [datetime.fromisoformat(q[k].replace("Z", "+00:00"))
+             for k in ("spot_scoring_time", "scheduled_close_time") if q.get(k)]
+    return any(timedelta(0) < h - agora < timedelta(hours=1) for h in horas)
+
+
 def prever(q, cfg, modo="completo", agora=None):
     """Devolve (argumentos para enviar, comentário em inglês, etapas que correram)."""
     agora = agora or datetime.now(timezone.utc)
@@ -93,22 +100,30 @@ def prever(q, cfg, modo="completo", agora=None):
                 erro = e
         raise ErroClaude(f"sem previsão válida: {erro}")
 
-    motor = None
-    if modo == "mercado":
-        try:
-            motor = mercado.prever_mercado(q, esc, agora)
-        except (requests.RequestException, ValueError, KeyError, TypeError, IndexError) as e:
-            print(f"::warning::o motor de mercado falhou: {type(e).__name__}: {str(e)[:200]}", flush=True)
-        if motor:
-            ficha += ("\n\nREFERENCE (calibrated on past data; depart from it only for a dated event "
-                      f"or fact it cannot know):\n{motor[1]}")
+    limite = []
 
     def tentar(f, *a):
         try:
             return f(*a)
+        except LimiteAtingido as e:  # o que já estiver feito aproveita-se
+            limite.append(e)
         except ErroClaude as e:
             print(f"::warning::uma etapa falhou: {str(e)[:200]}", flush=True)
-            return None
+        return None
+
+    motor, leitura = None, None
+    if not mercado.ler(q):
+        leitura = tentar(triagem.triar, q, cfg, agora)
+    try:
+        motor = mercado.prever_mercado(q, esc, agora, leitura)
+    except (requests.RequestException, ValueError, KeyError, TypeError, IndexError) as e:
+        print(f"::warning::o motor de mercado falhou: {type(e).__name__}: {str(e)[:200]}", flush=True)
+    if motor:
+        ficha += ("\n\nREFERENCE (calibrated on past data; depart from it only for a dated event "
+                  f"or fact it cannot know):\n{motor[1]}")
+    precos = bolsas.procurar(q["title"], leitura["searches"]) if leitura and leitura.get("searches") else []
+    if precos:
+        ficha += "\n\n" + bolsas.texto(precos)
 
     with ThreadPoolExecutor(4) as ex:
         dossies = [d for d in ex.map(lambda k: tentar(investigar, k), inv) if d]
@@ -121,10 +136,12 @@ def prever(q, cfg, modo="completo", agora=None):
         res = list(ex.map(lambda l: tentar(
             uma, f"{ficha}\n\n{dossie}\n\n{pedidos.LENTES[l]}\n\n{instr}", sem), lentes))
     feitas = [(l, *r) for l, r in zip(lentes, res) if r]
+    if len(feitas) < 2 and limite and not (motor and _urgente(q, agora)):
+        raise limite[0]  # tenta-se outra vez na volta seguinte
     if len(feitas) < 2 and not motor:
         raise ErroClaude("menos de duas previsões válidas")
     pesos = [1.0] * len(feitas)
-    if revisor:
+    if revisor and feitas and not limite:
         colegas = "\n\n".join(f"COLLEAGUE ({l}): {_mostrar(q, r)}\n{r['reasoning']}"
                               for l, r, _ in feitas)
         r = tentar(uma, f"{ficha}\n\n{dossie}\n\n{colegas}\n\n{pedidos.CRITICO}\n\n{instr}", True)
@@ -132,7 +149,8 @@ def prever(q, cfg, modo="completo", agora=None):
             feitas.append(("final review", *r))
             pesos.append(PESO_REVISOR)
     etapas = (f"investigação {0 if sem else len(dossies)}/{len(inv)}, previsões "
-              f"{len(feitas)}/{len(lentes) + revisor}")
+              f"{len(feitas)}/{len(lentes) + revisor}, {len(precos)} preços"
+              + (", limite atingido a meio" if limite else ""))
     vals = [v for _, _, v in feitas]
     if motor:  # o motor vale tanto como todos os modelos de linguagem juntos
         vals.append(motor[0])

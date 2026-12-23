@@ -6,6 +6,7 @@ nunca vê a chave da Metaculus.
 """
 import json
 import os
+import re
 import subprocess
 import tempfile
 
@@ -38,8 +39,41 @@ def _json_no_texto(t):
         raise ErroClaude(f"JSON inválido: {e}") from e
 
 
-def perguntar(pedido, *, sistema, modelo, esquema=None, web=False, esforco="high",
-              limite_s=900):
+class LimiteDeModelo(RuntimeError):
+    """Esgotou-se só esta família de modelos; as outras continuam disponíveis."""
+
+
+RECURSO = {"opus": "sonnet", "sonnet": "opus"}
+
+
+def perguntar(pedido, *, modelo, **kw):
+    """Pergunta ao modelo pedido; se só essa família estiver esgotada, usa a outra."""
+    try:
+        return _perguntar(pedido, modelo=modelo, **kw)
+    except LimiteDeModelo as e:
+        outro = RECURSO.get(modelo)
+        if not outro:
+            raise LimiteAtingido(str(e)) from e
+        print(f"::warning::limite do {modelo}; continua com o {outro}", flush=True)
+        try:
+            return _perguntar(pedido, modelo=outro, **kw)
+        except LimiteDeModelo as e2:
+            raise LimiteAtingido(str(e2)) from e2
+
+
+def _limite(texto):
+    """Classe de erro a levantar se a mensagem for de limite de utilização; None se não for."""
+    if re.search(r"hit your (opus|sonnet|haiku|fable) limit|(opus|sonnet|haiku|fable) (weekly )?limit reached",
+                 texto, re.I):
+        return LimiteDeModelo
+    if re.search(r"hit your .{0,20}limit|(usage|rate|weekly|session|5-hour|spend) limit|limit reached|out of .{0,20}usage",
+                 texto, re.I):
+        return LimiteAtingido
+    return None
+
+
+def _perguntar(pedido, *, sistema, modelo, esquema=None, web=False, esforco="high",
+               limite_s=900):
     ferr = WEB if web else ""
     cmd = ["claude", "-p", "--model", modelo, "--effort", esforco,
            "--output-format", "json", "--system-prompt", sistema,
@@ -61,10 +95,8 @@ def perguntar(pedido, *, sistema, modelo, esquema=None, web=False, esforco="high
         d = {"is_error": True, "result": (r.stdout + r.stderr)[-500:]}
     texto = str(d.get("result") or "")
     if r.returncode or d.get("is_error"):
-        baixo = texto.lower()
-        if any(s in baixo for s in ("usage limit", "rate limit", "hit your limit",
-                                    "limit reached", "weekly limit", "session limit")):
-            raise LimiteAtingido(texto[:200])
+        if tipo := _limite(texto):
+            raise tipo(texto[:200])
         raise ErroClaude(texto[:300] or f"código {r.returncode}: {r.stderr[-200:]}")
     if not esquema:
         if not texto.strip():

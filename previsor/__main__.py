@@ -1,4 +1,4 @@
-"""python -m previsor teste | torneios | cotacoes"""
+"""python -m previsor teste | torneios | cotacoes | triagem"""
 import json
 import os
 import sys
@@ -9,7 +9,7 @@ from pathlib import Path
 
 import requests
 
-from . import mercado
+from . import bolsas, mercado, triagem
 from .claude import ErroClaude, LimiteAtingido
 from .metaculus import ErroMetaculus, Metaculus
 from .prever import prever
@@ -89,8 +89,10 @@ def correr(m, cfg, torneios, repetir=False):
             # Um torneio que ainda não existe não pode parar os outros.
             print(f"::warning::{t['id']}: {str(e)[:200]}")
             continue
-        for pid, q in abertas:
-            if q["id"] not in vistos and (repetir or por_prever(m, q, t)):
+        novas = [(p, q) for p, q in abertas if q["id"] not in vistos and (repetir or por_prever(m, q, t))]
+        # As perguntas longas entram a conta-gotas, para não gastarem o limite das que fecham já.
+        for pid, q in novas[:t.get("maximo_por_volta")]:
+            if q["id"] not in vistos:
                 vistos.add(q["id"])
                 agora, hora = datetime.now(timezone.utc), _hora_da_pontuacao(q)
                 prazo = hora if hora and hora > agora else _fecho(q)
@@ -152,6 +154,22 @@ def main(args):
             print("O bot está desligado (config.json, \"ativo\": false).")
             return 0
         return ciclo(Metaculus(), cfg)
+    if args == ["triagem"]:  # leitura de perguntas antigas, já resolvidas, e pesquisa de preços
+        maus = 0
+        for q in json.loads((Path(__file__).parent.parent / "testes/perguntas_antigas.json").read_text()):
+            r = triagem.triar(q, cfg, datetime.fromisoformat(q["quando"]))
+            certo = r["applies"] == q["esperado"]["applies"] and all(
+                r[k] == v for k, v in q["esperado"].items() if r["applies"])
+            maus += not certo
+            print(f"{'certo ' if certo else 'ERRADO'} {q['title'][:70]} -> {json.dumps(r)}", flush=True)
+        for t, p in (("Will the Fed cut rates in January?", ["Fed rate cut", "Fed decision January"]),
+                     ("Will Bitcoin reach $150,000?", ["Bitcoin price"])):
+            achados = bolsas.procurar(t, p, 9)
+            print(f"\n{t}\n{bolsas.texto(achados)[-2500:]}")
+            maus += len({x["fonte"] for x in achados}) < 2
+        for n, f in bolsas.FONTES.items():
+            print(n, len(f("Fed rate cut")))
+        return 1 if maus else 0
     if args == ["cotacoes"]:  # confirma que as fontes do Market Pulse respondem
         maus = 0
         for nome in ("NQ=F", "ES=F", "GC=F", "CL=F", "NVDA", "AAPL", "MSFT", "^VIX",
