@@ -1,4 +1,4 @@
-"""python -m previsor teste | torneios"""
+"""python -m previsor teste | torneios | cotacoes"""
 import json
 import os
 import sys
@@ -9,6 +9,7 @@ from pathlib import Path
 
 import requests
 
+from . import mercado
 from .claude import ErroClaude, LimiteAtingido
 from .metaculus import ErroMetaculus, Metaculus
 from .prever import prever
@@ -151,6 +152,19 @@ def main(args):
             print("O bot está desligado (config.json, \"ativo\": false).")
             return 0
         return ciclo(Metaculus(), cfg)
+    if args == ["cotacoes"]:  # confirma que as fontes do Market Pulse respondem
+        maus = 0
+        for nome in ("NQ=F", "ES=F", "GC=F", "CL=F", "NVDA", "AAPL", "MSFT", "^VIX",
+                     "FRED:DGS10", "FRED:BAMLH0A0HYM2"):
+            try:
+                d = mercado.buscar(nome)
+                velho = len(d) < 400 or (datetime.now(timezone.utc).date() - d[-1][0]).days > 7
+                maus += velho
+                print(f"{nome}: {len(d)} dias, de {d[0][0]} a {d[-1][0]}{' INSUFICIENTE' if velho else ''}")
+            except (requests.RequestException, ValueError, KeyError, TypeError, IndexError) as e:
+                maus += 1
+                print(f"::error::{nome}: {type(e).__name__}: {str(e)[:200]}")
+        return 1 if maus else 0
     print(__doc__)
     return 2
 

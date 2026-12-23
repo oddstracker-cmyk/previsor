@@ -11,6 +11,8 @@ Bot que compete sozinho nos torneios FutureEval da Metaculus.
 
 Concorre também ao Market Pulse (perguntas de mercado em grupo; só conta a previsão em vigor no fecho, por isso revê-a nas quatro horas anteriores à pontuação e ao fecho) e ao Animal Futures (torneio 33016; perguntas longas, renovadas a cada 21 dias). Nos dois, as regras admitem bots a prémio e uma só inscrição por pessoa, como bot ou como humano.
 
+No Market Pulse, um motor estatístico (`previsor/mercado.py`) lê as cotações no Yahoo Finance e na FRED e conta tanto como todas as previsões do Claude juntas. O fluxo **Verificar as cotações** confirma que as fontes respondem.
+
 ## Pôr a funcionar
 
 Em *Settings > Secrets and variables > Actions*, criar dois segredos:
