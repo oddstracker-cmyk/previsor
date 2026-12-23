@@ -20,7 +20,13 @@ jobs:
           cache: pip
       - run: pip install -q -r requirements.txt
       - run: python -m previsor cotacoes
+      - name: Segunda fonte de notícias
+        if: always()
+        run: python -m previsor noticias
+        env:
+          ASKNEWS_API_KEY: ${{ secrets.ASKNEWS_API_KEY }}
       - name: Contas das empresas na SEC
+        if: always()
         run: python -m previsor empresas
         env:
           SEC_EMAIL: ${{ secrets.SEC_EMAIL }}

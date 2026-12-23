@@ -1,4 +1,4 @@
-"""python -m previsor teste | torneios | cotacoes | empresas | triagem"""
+"""python -m previsor teste | torneios | cotacoes | empresas | noticias | triagem"""
 import json
 import os
 import sys
@@ -9,8 +9,8 @@ from pathlib import Path
 
 import requests
 
-from . import bolsas, empresas, mercado, triagem
-from .claude import ErroClaude, LimiteAtingido
+from . import bolsas, empresas, mercado, noticias, triagem
+from .claude import GASTO, ErroClaude, LimiteAtingido
 from .metaculus import ErroMetaculus, Metaculus
 from .prever import prever
 
@@ -130,6 +130,8 @@ def correr(m, cfg, torneios, repetir=False):
         for r in ex.map(um, fila):
             conta[r] = conta.get(r, 0) + 1
     print("Resumo:", conta or "nada por prever")
+    if conta:
+        print(f"Consumo desde o arranque: {GASTO['chamadas']} chamadas, equivalente a {GASTO['usd']:.2f} USD", flush=True)
     if conta.get("limite"):
         print("::warning::Limite de utilização do Claude atingido; tenta-se na próxima hora.")
     return conta
@@ -203,6 +205,14 @@ def main(args):
                 estado = getattr(getattr(e, "response", None), "status_code", "")
                 print(f"::error::{s}: {type(e).__name__} {estado}")
         return 1 if maus else 0
+    if args == ["noticias"]:  # confirma que a segunda fonte de notícias responde
+        fontes = []
+        for t, p in (("Will the Fed cut rates in January?", ["Federal Reserve interest rates", "FOMC January"]),
+                     ("Will a ceasefire hold in Ukraine?", ["Ukraine ceasefire talks"])):
+            nome, a = noticias.procurar(t, p)
+            fontes.append(nome)
+            print(f"{t}: {nome or 'NENHUMA'}, {len(a)} artigos\n{noticias.texto(nome, a)[:1500]}\n", flush=True)
+        return 0 if all(fontes) else 1
     if args == ["cotacoes"]:  # confirma que as fontes do Market Pulse respondem
         maus = 0
         for nome in ("NQ=F", "ES=F", "GC=F", "CL=F", "NVDA", "AAPL", "MSFT", "^VIX",

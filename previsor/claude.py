@@ -9,8 +9,11 @@ import os
 import re
 import subprocess
 import tempfile
+import threading
 
 WEB = "WebSearch,WebFetch"
+GASTO = {"chamadas": 0, "usd": 0.0}  # equivalente em preço de tabela; a subscrição não o cobra
+_tranca = threading.Lock()
 
 
 class LimiteAtingido(RuntimeError):
@@ -93,6 +96,9 @@ def _perguntar(pedido, *, sistema, modelo, esquema=None, web=False, esforco="hig
         d = json.loads(r.stdout)
     except json.JSONDecodeError:
         d = {"is_error": True, "result": (r.stdout + r.stderr)[-500:]}
+    with _tranca:
+        GASTO["chamadas"] += 1
+        GASTO["usd"] += float(d.get("total_cost_usd") or 0)
     texto = str(d.get("result") or "")
     if r.returncode or d.get("is_error"):
         if tipo := _limite(texto):

@@ -5,7 +5,7 @@ from datetime import datetime, timedelta, timezone
 import numpy as np
 import requests
 
-from . import bolsas, empresas, mercado, pedidos, triagem
+from . import bolsas, empresas, mercado, noticias, pedidos, triagem
 from .claude import ErroClaude, LimiteAtingido, perguntar
 from .distribuicao import (PERCENTIS, Escala, curva_de_massas, curva_de_percentis,
                            juntar_curvas, normalizar, resumo)
@@ -69,11 +69,11 @@ def _mostrar(q, r):
     return f"{k} {r[k]}" + (f", below {r['below']}, above {r['above']}" if "below" in r else "")
 
 
-def _urgente(q, agora):
-    """Falta menos de uma hora para a pontuação ou para o fecho."""
+def _urgente(q, agora, horas_limite=1.0):
+    """Falta pouco (por omissão, menos de uma hora) para a pontuação ou para o fecho."""
     horas = [datetime.fromisoformat(q[k].replace("Z", "+00:00"))
              for k in ("spot_scoring_time", "scheduled_close_time") if q.get(k)]
-    return any(timedelta(0) < h - agora < timedelta(hours=1) for h in horas)
+    return any(timedelta(0) < h - agora < timedelta(hours=horas_limite) for h in horas)
 
 
 def prever(q, cfg, modo="completo", agora=None):
@@ -84,17 +84,21 @@ def prever(q, cfg, modo="completo", agora=None):
     ficha = pedidos.ficha(q, agora)
     instr, esquema = pedidos.saida(q, esc)
 
-    def investigar(k):
-        return perguntar(f"{ficha}\n\n{pedidos.INVESTIGAR[k]}\n{pedidos.INVESTIGAR_FIM}",
-                         sistema=pedidos.SISTEMA, modelo=cfg["modelo_investigacao"][modo],
-                         web=True, esforco="medium")
+    esforco = cfg["esforco"]
 
-    def uma(pedido, web=False):
+    def investigar(k):
+        pistas = f"\n\n{jornal}" if jornal else ""
+        return perguntar(f"{ficha}{pistas}\n\n{pedidos.INVESTIGAR[k]}\n{pedidos.INVESTIGAR_FIM}",
+                         sistema=pedidos.SISTEMA, modelo=cfg["modelo_investigacao"][modo],
+                         web=True, esforco=esforco["investigacao"])
+
+    def uma(pedido, web=False, nivel=esforco["previsao"]):
         erro = None
         for _ in range(2):
             try:
                 r = perguntar(pedido, sistema=pedidos.SISTEMA, modelo=cfg["modelo_previsao"],
-                              esquema=esquema, web=web)
+                              esquema=esquema, web=web, esforco=nivel,
+                              limite_s=1800 if nivel in ("xhigh", "max") else 900)
                 return r, ler(q, esc, r)
             except (ErroClaude, ValueError, KeyError, TypeError) as e:
                 erro = e
@@ -127,6 +131,8 @@ def prever(q, cfg, modo="completo", agora=None):
     contas = empresas.procurar(leitura, agora)
     if contas:
         ficha += "\n\n" + contas
+    fonte, artigos = noticias.procurar(q["title"], leitura["searches"]) if leitura and leitura.get("searches") else ("", [])
+    jornal = noticias.texto(fonte, artigos)
 
     with ThreadPoolExecutor(4) as ex:
         dossies = [d for d in ex.map(lambda k: tentar(investigar, k), inv) if d]
@@ -147,12 +153,14 @@ def prever(q, cfg, modo="completo", agora=None):
     if revisor and feitas and not limite:
         colegas = "\n\n".join(f"COLLEAGUE ({l}): {_mostrar(q, r)}\n{r['reasoning']}"
                               for l, r, _ in feitas)
-        r = tentar(uma, f"{ficha}\n\n{dossie}\n\n{colegas}\n\n{pedidos.CRITICO}\n\n{instr}", True)
+        r = tentar(uma, f"{ficha}\n\n{dossie}\n\n{colegas}\n\n{pedidos.CRITICO}\n\n{instr}", True,
+                   # o esforço máximo pode levar meia hora: com o fecho perto, fica-se pelo normal
+                   esforco["previsao"] if _urgente(q, datetime.now(timezone.utc), 1.0) else esforco["revisao"])
         if r:
             feitas.append(("final review", *r))
             pesos.append(PESO_REVISOR)
     etapas = (f"investigação {0 if sem else len(dossies)}/{len(inv)}, previsões "
-              f"{len(feitas)}/{len(lentes) + revisor}, {len(precos)} preços"
+              f"{len(feitas)}/{len(lentes) + revisor}, {len(precos)} preços, {len(artigos)} notícias{f' ({fonte})' if fonte else ''}"
               + (", limite atingido a meio" if limite else ""))
     vals = [v for _, _, v in feitas]
     if motor:  # o motor vale tanto como todos os modelos de linguagem juntos

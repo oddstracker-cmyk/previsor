@@ -5,13 +5,15 @@
     {"id": "fall-futureeval-2026", "modo": "completo"},
     {"id": "minibench", "modo": "completo"},
     {"id": "market-pulse-27q1", "modo": "mercado", "grupos": true, "rever_horas_antes": 4},
-    {"id": "33016", "modo": "completo", "grupos": true, "renovar_dias": 21, "maximo_por_volta": 2}
+    {"id": "33016", "modo": "completo", "grupos": true, "renovar_dias": 21, "maximo_por_volta": 2},
+    {"id": "ACX2027", "modo": "completo", "grupos": true, "maximo_por_volta": 2}
   ],
   "torneio_de_teste": "bot-testing-area",
   "perguntas_de_teste": 2,
   "modelo_investigacao": {"completo": "opus", "leve": "sonnet", "mercado": "opus"},
   "modelo_previsao": "opus",
   "modelo_triagem": "sonnet",
+  "esforco": {"investigacao": "medium", "previsao": "high", "revisao": "max"},
   "perguntas_em_paralelo": 3,
   "minutos_maximos": 40,
   "ciclo_minutos": 290,

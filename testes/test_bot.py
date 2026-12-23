@@ -10,7 +10,7 @@ from urllib.parse import parse_qs, urlparse
 import numpy as np
 import pytest
 
-from previsor import __main__ as app, bolsas, claude
+from previsor import __main__ as app, bolsas, claude, noticias
 from previsor.distribuicao import (PERCENTIS, Escala, curva_de_massas,
                                    curva_de_percentis, normalizar)
 from previsor.metaculus import Metaculus
@@ -121,6 +121,8 @@ def test_juntar():
 @pytest.fixture(autouse=True)
 def sem_rede(monkeypatch):
     monkeypatch.setattr(bolsas, "FONTES", {})
+    monkeypatch.delenv("ASKNEWS_API_KEY", raising=False)
+    monkeypatch.setattr(noticias, "gdelt", lambda t, p: [])
 
 
 @pytest.fixture

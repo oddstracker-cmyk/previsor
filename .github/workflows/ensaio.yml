@@ -33,6 +33,7 @@ jobs:
           METACULUS_TOKEN: ${{ secrets.METACULUS_TOKEN }}
           CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
           SEC_EMAIL: ${{ secrets.SEC_EMAIL }}
+          ASKNEWS_API_KEY: ${{ secrets.ASKNEWS_API_KEY }}
       - name: Guardar os textos do ensaio
         if: always()
         uses: actions/upload-artifact@v4

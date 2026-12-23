@@ -4,9 +4,9 @@ Bot que compete sozinho nos torneios FutureEval da Metaculus.
 
 ## Como prevê
 
-1. **Investigação.** Um Claude com pesquisa web apura o estado atual e outro o registo histórico.
+1. **Investigação.** Um Claude com pesquisa web apura o estado atual e outro o registo histórico. Recebem também notícias de uma segunda fonte independente: AskNews, se houver chave, ou o índice aberto GDELT.
 2. **Quatro previsões independentes**, cada uma com a sua lente: taxas de base, causas e história, leitura jurídica da pergunta, crítica das provas.
-3. **Revisão final.** Um revisor confirma na web os factos decisivos e dá a sua própria previsão, que conta a dobrar.
+3. **Revisão final.** Um revisor confirma na web os factos decisivos e dá a sua própria previsão, que conta a dobrar. É o passo com esforço máximo, salvo se faltar menos de uma hora para o fecho (`esforco`, em `config.json`).
 4. **Referências externas.** Uma triagem rápida vê se a pergunta é sobre um preço ou taxa diária (e então junta-se o motor estatístico, com metade do peso) e procura a mesma pergunta no Polymarket, na Kalshi e no Manifold, cujos preços todos os previsores veem. Se for sobre resultados de uma empresa cotada nos EUA, junta as contas dos últimos doze trimestres, lidas na API pública da SEC.
 5. **Combinação** das previsões, com limites que evitam certezas excessivas, e envio com um comentário privado.
 
@@ -22,6 +22,7 @@ Em *Settings > Secrets and variables > Actions*, criar os segredos:
 
 - `METACULUS_TOKEN`: a chave do bot, em metaculus.com > Settings > My Forecasting Bots.
 - `CLAUDE_CODE_OAUTH_TOKEN`: obtida no Terminal com `claude setup-token`.
+- `ASKNEWS_API_KEY` (opcional): em my.asknews.app; gratuita para quem concorre à Metaculus e só para as competições.
 - `SEC_EMAIL` (opcional): um endereço de contacto, que a SEC exige a quem lê a sua API. Não se envia nem se recebe nada por ele. Sem este segredo, o bot corre sem as contas das empresas.
 
 Depois, em *Actions*, correr **Ensaio na zona de testes**. Se ficar verde, mudar `"ativo"` para `true` em `config.json`.
