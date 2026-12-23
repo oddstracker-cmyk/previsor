@@ -35,6 +35,12 @@ def yahoo(simbolo, anos=8):
     for t, h, c in zip(d["timestamp"], q["high"], q["close"]):
         if c and h:
             linhas[datetime.fromtimestamp(t + desvio, timezone.utc).date()] = (float(h), float(c))
+    # A linha diária mais recente vem por vezes vazia; o último preço está no cabeçalho.
+    t, c = d["meta"].get("regularMarketTime"), d["meta"].get("regularMarketPrice")
+    if t and c:
+        dia = datetime.fromtimestamp(t + desvio, timezone.utc).date()
+        if dia not in linhas and dia > max(linhas):
+            linhas[dia] = (float(d["meta"].get("regularMarketDayHigh") or c), float(c))
     return [(k, *v) for k, v in sorted(linhas.items())]
 
 
@@ -147,6 +153,8 @@ def simular(p, dados, agora, rng):
         visto, n = 0.0, dias_uteis(max(dias[-1], vespera), fim)
         if dias[-1] >= ini:
             i0 = max(i for i, d in enumerate(dias) if d < ini)
+            if dias_uteis(dias[i0], vespera):
+                raise ValueError("falta o fecho da véspera do período")
             visto = 100 * (A[-1] / A[i0] - B[-1] / B[i0])
             n += _resto_de_hoje(agora) if dias[-1] == agora.date() else 0
         v = visto + 100 * somas(A[1:] / A[:-1] - B[1:] / B[:-1], n, rng)

@@ -99,3 +99,28 @@ def test_motor_avariado_nao_impede_a_previsao(site, monkeypatch, capsys):  # noq
     monkeypatch.setattr(M, "buscar", cai)
     envio, _, etapas = P.prever(DIF, CFG, "mercado", AGORA)
     assert "motor" not in etapas and envio["cdf"] and "motor de mercado falhou" in capsys.readouterr().out
+
+
+def test_yahoo_completa_o_ultimo_dia_com_o_preco_do_cabecalho(monkeypatch):
+    def ts(d):
+        return int(datetime(2027, 1, d, 15, tzinfo=timezone.utc).timestamp())
+
+    class R:
+        def raise_for_status(self): pass
+
+        def json(self):
+            return {"chart": {"result": [{
+                "meta": {"gmtoffset": -18000, "regularMarketTime": ts(8), "regularMarketPrice": 12.5,
+                         "regularMarketDayHigh": 13},
+                "timestamp": [ts(6), ts(7), ts(8)],
+                "indicators": {"quote": [{"high": [11, 12, None], "close": [10, 11, None]}]}}]}}
+    monkeypatch.setattr(M.requests, "get", lambda *a, **k: R())
+    assert M.yahoo("X") == [(date(2027, 1, 6), 11.0, 10.0), (date(2027, 1, 7), 12.0, 11.0),
+                            (date(2027, 1, 8), 13.0, 12.5)]
+
+
+def test_sem_o_fecho_da_vespera_nao_ha_conta():
+    a, b = (serie(0.01, semente=i, ultimo=date(2027, 1, 13)) for i in (1, 2))
+    a = [x for x in a if x[0] != date(2027, 1, 8)]
+    with pytest.raises(ValueError):
+        M.simular(M.ler(DIF), {"NQ=F": a, "ES=F": b}, AGORA, np.random.default_rng(0))
