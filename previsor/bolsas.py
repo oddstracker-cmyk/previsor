@@ -138,7 +138,7 @@ def texto(candidatos):
             "only those on the same event, and check deadline, threshold and source against this question. A "
             "real-money price with volume on the same terms is usually better calibrated than your own estimate, so "
             "stay close to it unless you hold specific, dated evidence it has not absorbed. In a test on past market "
-            "questions, a single AI forecaster gained by moving only about a quarter of the way from the price to its "
-            "own estimate, and prices were more often too high than too low on whether something will happen. "
+            "questions, a lone AI forecaster gained little or nothing by moving more than about a quarter of the way "
+            "from the price to its own estimate, and prices were more often too high than too low on whether something will happen. "
             "If the terms differ, "
             "reason from the difference: the same event with a later deadline is an upper bound.\n" + "\n".join(linhas))
